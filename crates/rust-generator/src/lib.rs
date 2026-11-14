@@ -64,6 +64,10 @@ pub use diagnostics::*;
 // AST model and deserialization.
 pub mod ast;
 
+// Input pipeline: parse, validate, and index AST JSON.
+pub mod input;
+pub use input::parse_and_validate;
+
 // ---------------------------------------------------------------------------
 // GenerateInput — the input to `generate`/`generate_to_writer`
 // ---------------------------------------------------------------------------

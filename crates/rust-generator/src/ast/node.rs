@@ -23,7 +23,7 @@ pub struct Span {
 // ---------------------------------------------------------------------------
 
 /// Zero-based index into the `nodes` array of the root `Node`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
 pub struct NodeId(pub u32);
 
 // ---------------------------------------------------------------------------
@@ -114,7 +114,7 @@ pub struct Node {
     pub language: String,
 
     /// The AST schema version (e.g. `"1.0"`).
-    #[serde(default)]
+    #[serde(default, rename = "version", alias = "ast_version")]
     pub ast_version: String,
 
     /// All nodes in the AST. The root node is always at index 0.

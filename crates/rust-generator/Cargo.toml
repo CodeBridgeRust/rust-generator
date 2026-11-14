@@ -8,3 +8,4 @@ description = "Rust code generator: transforms C AST JSON into Rust source code"
 [dependencies]
 serde = { workspace = true }
 serde_json = { workspace = true }
+jsonschema = "0.20"
