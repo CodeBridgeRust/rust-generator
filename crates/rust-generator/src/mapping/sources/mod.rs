@@ -181,4 +181,47 @@ mod tests {
         };
         assert!(err.to_string().contains("cpp"));
     }
+
+    /// CLowering::lower() returns Err instead of panicking.
+    #[test]
+    fn clowering_lower_returns_err_not_panic() {
+        let lowering = c::CLowering;
+
+        let ast = crate::input::ParsedAst {
+            info: crate::error::AstInfo {
+                version: "1.0".into(),
+                language: "c".into(),
+                source_length: 0,
+                node_count: 0,
+                root: 0,
+                error_count: 0,
+                kind_counts: std::collections::BTreeMap::new(),
+                unknown_kinds: Vec::new(),
+                supported: true,
+            },
+            node: crate::ast::Node {
+                language: "c".into(),
+                ast_version: "1.0".into(),
+                nodes: Vec::new(),
+            },
+            error_count: 0,
+            node_index: std::collections::HashMap::new(),
+            kind_data: Vec::new(),
+        };
+
+        let config = crate::config::GeneratorConfig::default();
+        let mut diagnostics = Vec::new();
+
+        let result = lowering.lower(&ast, &config, &mut diagnostics);
+
+        assert!(result.is_err(), "CLowering::lower() should return Err, not panic");
+        match result.unwrap_err() {
+            LoweringError::Internal(msg) => {
+                assert!(msg.contains("not yet implemented"));
+            }
+            LoweringError::UnknownLanguage { language } => {
+                panic!("Expected Internal error, got UnknownLanguage({language})");
+            }
+        }
+    }
 }

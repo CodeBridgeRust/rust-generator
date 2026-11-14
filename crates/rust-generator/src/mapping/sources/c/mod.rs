@@ -31,6 +31,8 @@ impl SourceLowering for CLowering {
         //
         // Each sub-module (expr, stmt, types, items, preprocessor) will
         // contribute to IrModule incrementally.
-        todo!("C lowering not yet implemented")
+        Err(LoweringError::Internal(
+            "C lowering not yet implemented".to_string(),
+        ))
     }
 }
