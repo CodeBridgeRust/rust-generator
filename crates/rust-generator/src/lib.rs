@@ -68,6 +68,9 @@ pub mod ast;
 pub mod input;
 pub use input::parse_and_validate;
 
+// Mapping: source-language lowering traits, registry, and IR module.
+pub mod mapping;
+
 // ---------------------------------------------------------------------------
 // GenerateInput — the input to `generate`/`generate_to_writer`
 // ---------------------------------------------------------------------------
