@@ -61,6 +61,9 @@ pub use error::*;
 pub mod diagnostics;
 pub use diagnostics::*;
 
+// AST model and deserialization.
+pub mod ast;
+
 // ---------------------------------------------------------------------------
 // GenerateInput — the input to `generate`/`generate_to_writer`
 // ---------------------------------------------------------------------------
