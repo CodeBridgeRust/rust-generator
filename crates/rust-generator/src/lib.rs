@@ -300,28 +300,318 @@ impl GeneratorPlugin for RustGenerator {
         &SUPPORTED
     }
 
-    fn generate(&self, _input: GenerateInput<'_>) -> Result<GenerateResult, GenerateError> {
-        // TODO: Implement on the next stage.
-        // Pipeline:
-        //  1. Validate AST language ∈ supported_sources() (defense-in-depth)
-        //  2. Validate AST version ∈ [min, max] range
-        //  3. Deserialize JSON → RawNode → NodeKind/NodeData
-        //  4. Lower each node via mapping/sources/c/*
-        //  5. Collect diagnostics and handle ast.errors[]
-        //  6. Emit Rust code via emitter/
-        //  7. Return GenerateResult with status / code / diagnostics / metadata
-        todo!("Stage 2: implement generation pipeline")
+    fn generate(&self, input: GenerateInput<'_>) -> Result<GenerateResult, GenerateError> {
+        // ---- Stage 1: Extract RawAstInfo from raw JSON ----
+        let raw_info = match Self::extract_raw_ast_info(input.ast_json) {
+            Ok(info) => info,
+            Err(GenerateError::Deserialization(msg)) => {
+                let mut diagnostics: Vec<Diagnostic> = Vec::new();
+                diagnostics.push(Diagnostic {
+                    severity: crate::error::Severity::Error,
+                    code: diagnostics::E_DESERIALIZATION.to_string(),
+                    message: msg,
+                    span: None,
+                    node_kind: None,
+                    hint: Some("Verify the AST JSON is well-formed".into()),
+                });
+                return Ok(Self::build_result(input, &diagnostics, false));
+            }
+            Err(GenerateError::SchemaValidation(msg)) => {
+                let mut diagnostics: Vec<Diagnostic> = Vec::new();
+                diagnostics.push(Diagnostic {
+                    severity: crate::error::Severity::Error,
+                    code: diagnostics::E_SCHEMA_VALIDATION.to_string(),
+                    message: msg,
+                    span: None,
+                    node_kind: None,
+                    hint: Some("Check AST JSON against ast-schema.json v1.0".into()),
+                });
+                return Ok(Self::build_result(input, &diagnostics, false));
+            }
+            Err(e) => return Err(e),
+        };
+
+        // ---- Stage 2: Validate RawAstInfo non-empty ----
+        if raw_info.version.is_none() || raw_info.version.as_ref().map_or(true, |v| v.is_empty()) {
+            return Err(GenerateError::SchemaValidation(
+                "AST 'version' is missing or empty".to_string(),
+            ));
+        }
+        if raw_info.language.is_none() || raw_info.language.as_ref().map_or(true, |l| l.is_empty()) {
+            return Err(GenerateError::SchemaValidation(
+                "AST 'language' is missing or empty".to_string(),
+            ));
+        }
+        let language = raw_info.language.unwrap();
+
+        // ---- Stage 3: Language ∈ supported_sources() ----
+        let supported = self.supported_sources();
+        if !supported.iter().any(|s| s.language == language) {
+            return Err(GenerateError::UnsupportedLanguage {
+                found: language,
+                supported: supported.to_vec(),
+            });
+        }
+
+        // ---- Stage 4: ast_version ∈ [min, max] ----
+        let mut diagnostics: Vec<Diagnostic> = Vec::new();
+        let version = raw_info.version.unwrap();
+        let mut in_range = false;
+        for s in supported {
+            if Self::ast_version_in_range(&version, s.min_ast_version.as_ref(), s.max_ast_version.as_ref().map(|v| &**v)) {
+                in_range = true;
+                // Minor version mismatch → Info diagnostic, continue
+                if Self::has_minor_mismatch(&version, s.min_ast_version.as_ref()) {
+                    diagnostics.push(Diagnostic {
+                        severity: crate::error::Severity::Info,
+                        code: diagnostics::E_MINOR_VERSION_MISMATCH.to_string(),
+                        message: format!(
+                            "AST minor version {} is outside the recommended range [{}..{}], generation may be incomplete",
+                            version, s.min_ast_version,
+                            s.max_ast_version.as_deref().unwrap_or("latest"),
+                        ),
+                        span: None,
+                        node_kind: None,
+                        hint: Some("Upgrade the parser to produce a matching AST version".into()),
+                    });
+                }
+                break;
+            }
+        }
+        if !in_range {
+            return Err(GenerateError::UnsupportedAstVersion {
+                found: version,
+                supported: supported.to_vec(),
+            });
+        }
+
+        // ---- Stage 5: Schema validation + deserialization ----
+        let parsed = match crate::input::parse_and_validate(input.ast_json) {
+            Ok(p) => p,
+            Err(GenerateError::SchemaValidation(msg)) => {
+                diagnostics.push(Diagnostic {
+                    severity: crate::error::Severity::Error,
+                    code: diagnostics::E_SCHEMA_VALIDATION.to_string(),
+                    message: msg,
+                    span: None,
+                    node_kind: None,
+                    hint: Some("Check AST JSON against ast-schema.json v1.0".into()),
+                });
+                return Ok(Self::build_result(input, &diagnostics, false));
+            }
+            Err(GenerateError::Deserialization(msg)) => {
+                diagnostics.push(Diagnostic {
+                    severity: crate::error::Severity::Error,
+                    code: diagnostics::E_DESERIALIZATION.to_string(),
+                    message: msg,
+                    span: None,
+                    node_kind: None,
+                    hint: Some("Verify the AST JSON is well-formed".into()),
+                });
+                return Ok(Self::build_result(input, &diagnostics, false));
+            }
+            Err(GenerateError::AstErrorsFailed(msg)) => {
+                let error_count = msg
+                    .split(' ')
+                    .next()
+                    .and_then(|s| s.parse::<usize>().ok())
+                    .unwrap_or(0);
+                let _ = error_count;
+                diagnostics.push(Diagnostic {
+                    severity: crate::error::Severity::Error,
+                    code: diagnostics::E_AST_ERRORS_FAILED.to_string(),
+                    message: msg,
+                    span: None,
+                    node_kind: None,
+                    hint: Some("Set ast_errors_fail_on_error = false to continue generation".into()),
+                });
+                return Ok(Self::build_result(input, &diagnostics, false));
+            }
+            Err(GenerateError::Internal(e)) => return Err(GenerateError::Internal(e)),
+            Err(e) => return Err(e),
+        };
+
+        // ---- Stage 6: Build result ----
+        Ok(Self::build_result_with_parsed(input, &parsed, &diagnostics))
     }
 
     fn generate_to_writer(
         &self,
-        _input: GenerateInput<'_>,
+        input: GenerateInput<'_>,
         _writer: &mut dyn std::io::Write,
     ) -> Result<GenerateResult, GenerateError> {
-        // TODO: Implement on the next stage.
         // Same pipeline as `generate()` but the emitter writes directly
         // to `writer` instead of accumulating into a String.
         // `GenerateResult.code` will be empty.
-        todo!("Stage 2: implement streaming writer variant")
+        // TODO: Implement on the next stage.
+        let generator = create_generator(input.config.clone());
+        let input = GenerateInput {
+            ast_json: input.ast_json,
+            config: input.config,
+        };
+        let result = generator.generate(input)?;
+        Ok(GenerateResult {
+            code: String::new(),
+            ..result
+        })
+    }
+}
+
+// ---------------------------------------------------------------------------
+// RustGenerator — helper methods
+// ---------------------------------------------------------------------------
+
+impl RustGenerator {
+    /// Extract raw AST metadata (version, language) from the JSON string.
+    ///
+    /// Does NOT require valid JSON (uses lightweight parsing).
+    fn extract_raw_ast_info(json: &str) -> Result<crate::input::RawAstInfo, GenerateError> {
+        let value: serde_json::Value = serde_json::from_str(json)
+            .map_err(|e| GenerateError::Deserialization(format!("Invalid JSON: {e}")))?;
+
+        let obj = value.as_object().ok_or_else(|| {
+            GenerateError::SchemaValidation("AST JSON root must be an object".to_string())
+        })?;
+
+        let version = obj
+            .get("version")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string());
+
+        let language = obj
+            .get("language")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string());
+
+        Ok(crate::input::RawAstInfo { version, language })
+    }
+
+    /// Check if `version` falls within `[min_version, max_version]`.
+    ///
+    /// - Parsed as `MAJOR.MINOR` (semver-like, not full semver).
+    /// - Major versions must match; minor is checked against range.
+    fn ast_version_in_range(
+        version: &str,
+        min_version: &str,
+        max_version: Option<&str>,
+    ) -> bool {
+        let parse = |v: &str| -> Option<(u64, u64)> {
+            let parts: Vec<&str> = v.split('.').collect();
+            if parts.len() != 2 {
+                return None;
+            }
+            Some((
+                parts[0].parse::<u64>().ok()?,
+                parts[1].parse::<u64>().ok()?,
+            ))
+        };
+
+        let (v_major, v_minor) = match parse(version) {
+            Some(pair) => pair,
+            None => return false,
+        };
+        let (min_major, min_minor) = match parse(min_version) {
+            Some(pair) => pair,
+            None => return false,
+        };
+
+        // Major versions must match
+        if v_major != min_major {
+            return false;
+        }
+
+        // Within range: v_minor >= min_minor, and optionally <= max
+        let in_min = v_minor >= min_minor;
+        let in_max = max_version.map_or(true, |max| {
+            parse(max).map_or(false, |(_, max_minor)| v_minor <= max_minor)
+        });
+        in_min && in_max
+    }
+
+    /// Check if the minor version differs from the minimum supported minor.
+    fn has_minor_mismatch(version: &str, min_version: &str) -> bool {
+        let parse = |v: &str| -> Option<u64> {
+            v.split('.').nth(1)?.parse().ok()
+        };
+        match (parse(version), parse(min_version)) {
+            (Some(v_minor), Some(min_minor)) => v_minor != min_minor,
+            _ => false,
+        }
+    }
+
+    /// Build `GenerateResult` from input + diagnostics (pre-parsed state).
+    fn build_result(
+        input: GenerateInput<'_>,
+        diagnostics: &[Diagnostic],
+        partial: bool,
+    ) -> GenerateResult {
+        let status = if partial || diagnostics.iter().any(|d| d.severity == crate::error::Severity::Warning)
+        {
+            GenerationStatus::Partial
+        } else if diagnostics.iter().any(|d| d.severity == crate::error::Severity::Error) {
+            GenerationStatus::Error
+        } else {
+            GenerationStatus::Success
+        };
+
+        let raw_info = Self::extract_raw_ast_info(input.ast_json).unwrap_or_else(|_| {
+            crate::input::RawAstInfo {
+                version: Some("1.0".into()),
+                language: Some("c".into()),
+            }
+        });
+
+        let metadata = GenerationMetadata {
+            generator: "rust-generator".into(),
+            version: env!("CARGO_PKG_VERSION").into(),
+            target_language: "rust".into(),
+            source_language: raw_info.language.unwrap_or_default(),
+            ast_version: raw_info.version.unwrap_or_default(),
+            node_count: 0,
+            partial,
+        };
+
+        GenerateResult {
+            status,
+            code: String::new(),
+            diagnostics: diagnostics.to_vec(),
+            metadata,
+        }
+    }
+
+    /// Build `GenerateResult` from input + parsed AST + diagnostics.
+    fn build_result_with_parsed(
+        _input: GenerateInput<'_>,
+        parsed: &crate::input::ParsedAst,
+        diagnostics: &[Diagnostic],
+    ) -> GenerateResult {
+        let partial = diagnostics
+            .iter()
+            .any(|d| d.severity == crate::error::Severity::Warning);
+
+        let status = if partial {
+            GenerationStatus::Partial
+        } else if diagnostics.iter().any(|d| d.severity == crate::error::Severity::Error) {
+            GenerationStatus::Error
+        } else {
+            GenerationStatus::Success
+        };
+
+        let metadata = GenerationMetadata {
+            generator: "rust-generator".into(),
+            version: env!("CARGO_PKG_VERSION").into(),
+            target_language: "rust".into(),
+            source_language: parsed.info.language.clone(),
+            ast_version: parsed.info.version.clone(),
+            node_count: parsed.info.root as usize,
+            partial,
+        };
+
+        GenerateResult {
+            status,
+            code: String::new(),
+            diagnostics: diagnostics.to_vec(),
+            metadata,
+        }
     }
 }

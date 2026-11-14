@@ -43,3 +43,21 @@ pub const E_INVALID_UTF8: &str = "E_INVALID_UTF8";
 
 /// Invalid configuration JSON.
 pub const E_INVALID_CONFIG: &str = "E_INVALID_CONFIG";
+
+/// AST version major mismatch (fatal, generation stops).
+pub const E_AST_VERSION_MISMATCH: &str = "E_AST_VERSION_MISMATCH";
+
+/// AST version minor mismatch (informational, generation continues).
+pub const E_MINOR_VERSION_MISMATCH: &str = "E_MINOR_VERSION_MISMATCH";
+
+/// AST language not supported by this generator.
+pub const E_UNSUPPORTED_LANGUAGE: &str = "E_UNSUPPORTED_LANGUAGE";
+
+/// JSON schema validation error during generation.
+pub const E_SCHEMA_VALIDATION: &str = "E_SCHEMA_VALIDATION";
+
+/// JSON deserialization error during generation.
+pub const E_DESERIALIZATION: &str = "E_DESERIALIZATION";
+
+/// AST errors present and ast_errors_fail_on_error is true.
+pub const E_AST_ERRORS_FAILED: &str = "E_AST_ERRORS_FAILED";
