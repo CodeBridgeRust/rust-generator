@@ -434,8 +434,20 @@ impl GeneratorPlugin for RustGenerator {
             Err(e) => return Err(e),
         };
 
-        // ---- Stage 6: Build result ----
-        Ok(Self::build_result_with_parsed(input, &parsed, &diagnostics))
+        // ---- Stage 6: Select lowering branch and run it ----
+        let lowering = crate::mapping::sources::select_lowering(&parsed.info.language)
+            .ok_or_else(|| {
+                GenerateError::UnsupportedLanguage {
+                    found: parsed.info.language.clone(),
+                    supported: self.supported_sources().to_vec(),
+                }
+            })?;
+
+        let ir_module = lowering.lower(&parsed, &input.config, &mut diagnostics)
+            .map_err(|e| GenerateError::Internal(e.to_string()))?;
+
+        // ---- Stage 7: Build result ----
+        Ok(Self::build_result_with_parsed(input, &parsed, &ir_module, &diagnostics))
     }
 
     fn generate_to_writer(
@@ -582,10 +594,11 @@ impl RustGenerator {
         }
     }
 
-    /// Build `GenerateResult` from input + parsed AST + diagnostics.
+    /// Build `GenerateResult` from input + parsed AST + IR module + diagnostics.
     fn build_result_with_parsed(
         _input: GenerateInput<'_>,
         parsed: &crate::input::ParsedAst,
+        _ir_module: &crate::mapping::sources::IrModule,
         diagnostics: &[Diagnostic],
     ) -> GenerateResult {
         let partial = diagnostics

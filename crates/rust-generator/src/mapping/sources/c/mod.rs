@@ -1,6 +1,6 @@
 //! C-language lowering branch (MVP stub).
 //!
-//! Returns `todo!()`-style `IrModule` — all fields are empty / default.
+//! Returns `IrModule::default()` — all fields are empty / default.
 //! The real implementation will walk the AST and populate `IrModule::nodes`.
 
 use crate::config::GeneratorConfig;
@@ -31,8 +31,6 @@ impl SourceLowering for CLowering {
         //
         // Each sub-module (expr, stmt, types, items, preprocessor) will
         // contribute to IrModule incrementally.
-        Err(LoweringError::Internal(
-            "C lowering not yet implemented".to_string(),
-        ))
+        Ok(IrModule::default())
     }
 }

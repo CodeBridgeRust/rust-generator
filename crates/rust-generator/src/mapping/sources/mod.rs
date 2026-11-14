@@ -182,9 +182,9 @@ mod tests {
         assert!(err.to_string().contains("cpp"));
     }
 
-    /// CLowering::lower() returns Err instead of panicking.
+    /// CLowering::lower() returns Ok(empty IrModule) instead of panicking.
     #[test]
-    fn clowering_lower_returns_err_not_panic() {
+    fn clowering_lower_returns_ok_empty_module() {
         let lowering = c::CLowering;
 
         let ast = crate::input::ParsedAst {
@@ -214,14 +214,14 @@ mod tests {
 
         let result = lowering.lower(&ast, &config, &mut diagnostics);
 
-        assert!(result.is_err(), "CLowering::lower() should return Err, not panic");
-        match result.unwrap_err() {
-            LoweringError::Internal(msg) => {
-                assert!(msg.contains("not yet implemented"));
-            }
-            LoweringError::UnknownLanguage { language } => {
-                panic!("Expected Internal error, got UnknownLanguage({language})");
-            }
-        }
+        assert!(
+            result.is_ok(),
+            "CLowering::lower() should return Ok, not panic or Err"
+        );
+        let module = result.unwrap();
+        assert!(
+            module.nodes.is_empty(),
+            "CLowering should return empty IrModule in MVP"
+        );
     }
 }
