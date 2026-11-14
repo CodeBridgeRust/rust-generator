@@ -1,0 +1,62 @@
+//! Literal types: character and string literals with C encoding information.
+
+/// C character-literal prefix (encoding modifier).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CharPrefix {
+    /// Narrow (char*) — the default for single-quoted literals.
+    Narrow,
+    /// Wide (wchar_t*) — L prefix.
+    L,
+    /// UTF-32 (char32_t*) — U prefix.
+    U,
+    /// UTF-16 (char16_t*) — u8 (C23) prefix.
+    U8,
+}
+
+impl Default for CharPrefix {
+    fn default() -> Self {
+        Self::Narrow
+    }
+}
+
+/// Context of a string literal — determines the Rust type to emit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StringContext {
+    /// Passed to a function expecting `*const c_char` — emit as `b"..."` (Cow<str>).
+    Pointer,
+    /// Used as an inline array — emit as `[u8; N]`.
+    Array,
+    /// Used with `std::ffi::CStr::from_bytes_with_nul` / `c"..."` — emit as `b"...\0"`.
+    CStr,
+    /// Unclear context (fallback) — emit as `b"..."` with a TODO comment.
+    Unknown,
+}
+
+impl Default for StringContext {
+    fn default() -> Self {
+        Self::Unknown
+    }
+}
+
+/// A C character literal with encoding and lossiness information.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IrCharLiteral {
+    /// The character value (already decoded, may be a placeholder for lossy cases).
+    pub value: char,
+    /// The C prefix / encoding modifier.
+    pub prefix: CharPrefix,
+    /// Whether the original C literal contained lossy / non-UTF-8 bytes.
+    pub lossy: bool,
+}
+
+/// A C string literal with context information.
+///
+/// The `value` does **not** include the trailing null — that is added
+/// by the emitter depending on `context`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IrStringLiteral {
+    /// The decoded string value (without surrounding quotes).
+    pub value: String,
+    /// Determines what Rust type the emitter should produce.
+    pub context: StringContext,
+}

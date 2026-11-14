@@ -6,7 +6,8 @@
 use crate::config::GeneratorConfig;
 use crate::error::Diagnostic;
 use crate::input::ParsedAst;
-use crate::mapping::sources::{IrModule, LoweringError, SourceLowering};
+use crate::mapping::ir::IrModule;
+use crate::mapping::sources::{LoweringError, SourceLowering};
 
 /// Stub C lowering implementation.
 ///

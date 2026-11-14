@@ -21,7 +21,7 @@ pub enum Severity {
 // ---------------------------------------------------------------------------
 
 /// A byte range `[start, end)` into the original source buffer.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Span {
     pub start: usize,
     pub end: usize,

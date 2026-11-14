@@ -5,9 +5,10 @@
 //!
 //! ## Structure
 //!
+//! - `ir` — intermediate representation types.
 //! - `sources` — per-language `SourceLowering` implementations and the
 //!   `select_lowering` registry.
-//! - `ir` — intermediate representation types (future).
 //! - `adapters` — cross-language adaptation logic (future).
 
+pub mod ir;
 pub mod sources;

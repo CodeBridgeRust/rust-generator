@@ -56,22 +56,10 @@ impl From<LoweringError> for GenerateError {
 }
 
 // ---------------------------------------------------------------------------
-// IrModule — intermediate representation produced by each lowering branch
+// IrModule — re-exported from ir/ (canonical definition lives in `ir/mod.rs`)
 // ---------------------------------------------------------------------------
 
-/// Intermediate representation of a source file after lowering.
-///
-/// Each `SourceLowering` implementation converts a `ParsedAst` into this
-/// structure so that the emitter has a stable, language-agnostic graph to
-/// walk for code generation.
-///
-/// **MVP shape:** a simple container holding the original AST nodes.
-/// Future phases will populate this with typed IR nodes.
-#[derive(Debug, Clone, Default)]
-pub struct IrModule {
-    /// All AST nodes, each annotated with (NodeKind, Option<NodeData>).
-    pub nodes: Vec<(crate::ast::NodeKind, Option<crate::ast::NodeData>)>,
-}
+pub use crate::mapping::ir::IrModule;
 
 // ---------------------------------------------------------------------------
 // SourceLowering — trait each language branch must implement
