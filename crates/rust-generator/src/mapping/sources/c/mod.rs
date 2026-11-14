@@ -31,6 +31,8 @@ impl SourceLowering for CLowering {
         //
         // Each sub-module (expr, stmt, types, items, preprocessor) will
         // contribute to IrModule incrementally.
+        //
+        // For now, return an empty module so the pipeline doesn't break.
         Ok(IrModule::default())
     }
 }
