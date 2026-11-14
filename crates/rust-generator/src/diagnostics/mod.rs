@@ -1,0 +1,45 @@
+//! Diagnostic code constants.
+//!
+//! These are the machine-readable `Diagnostic.code` values used across the
+//! crate. Open codes are listed in `docs/diagnostics.md` §9.1.
+
+/// Schema validation: unknown node `kind` in AST.
+pub const E_UNKNOWN_NODE_KIND: &str = "E_UNKNOWN_NODE_KIND";
+
+/// Schema validation: unsupported construct (feature not yet implemented).
+pub const W_UNSUPPORTED_CONSTRUCT: &str = "W_UNSUPPORTED_CONSTRUCT";
+
+/// Schema validation: unknown (unrecognised) node `kind`.
+pub const W_UNKNOWN_NODE_KIND: &str = "W_UNKNOWN_NODE_KIND";
+
+/// Preprocessor directive could not be translated (fallback).
+pub const W_PREPROCESSOR_DIRECTIVE_FALLBACK: &str = "W_PREPROCESSOR_DIRECTIVE_FALLBACK";
+
+/// Invalid char literal (lossy / multi-byte narrow char without wide prefix).
+pub const W_UNSUPPORTED_CHAR_LITERAL: &str = "W_UNSUPPORTED_CHAR_LITERAL";
+
+/// Lossy UTF-8 in a string literal.
+pub const W_STRING_LITERAL_LOSSY_UTF8: &str = "W_STRING_LITERAL_LOSSY_UTF8";
+
+/// Invalid configuration value (from env layer).
+pub const W_CONFIG_INVALID_ENV: &str = "W_CONFIG_INVALID_ENV";
+
+/// Unknown key in TOML config.
+pub const W_CONFIG_UNKNOWN_KEY: &str = "W_CONFIG_UNKNOWN_KEY";
+
+/// C-parser error codes (passthrough from `ast.errors[]`).
+pub const E_C_PARSER_SYNTAX: &str = "E_C_PARSER_SYNTAX";
+pub const E_C_PARSER_SEMANTIC: &str = "E_C_PARSER_SEMANTIC";
+pub const W_C_PARSER_STYLE: &str = "W_C_PARSER_STYLE";
+
+/// Internal: panic caught at FFI boundary.
+pub const E_INTERNAL_PANIC: &str = "E_INTERNAL_PANIC";
+
+/// Invalid argument passed to FFI function.
+pub const E_INVALID_ARGUMENT: &str = "E_INVALID_ARGUMENT";
+
+/// Invalid UTF-8 in FFI input.
+pub const E_INVALID_UTF8: &str = "E_INVALID_UTF8";
+
+/// Invalid configuration JSON.
+pub const E_INVALID_CONFIG: &str = "E_INVALID_CONFIG";

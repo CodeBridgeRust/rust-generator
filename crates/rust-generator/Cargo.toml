@@ -1,0 +1,10 @@
+[package]
+name = "rust-generator"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Rust code generator: transforms C AST JSON into Rust source code"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }

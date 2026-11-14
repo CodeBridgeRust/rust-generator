@@ -1,0 +1,14 @@
+[package]
+name = "rust-generator-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "CLI for the Rust code generator"
+
+[[bin]]
+name = "rust-generator"
+path = "src/main.rs"
+
+[dependencies]
+rust-generator = { path = "../rust-generator" }
+serde_json = { workspace = true }

@@ -1,0 +1,13 @@
+[package]
+name = "rust-generator-ffi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "FFI bindings for the Rust code generator"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+rust-generator = { path = "../rust-generator" }
+serde_json = { workspace = true }
