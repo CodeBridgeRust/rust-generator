@@ -31,7 +31,8 @@ use crate::mapping::ir::expr::IrExpr;
 use crate::mapping::ir::stmt::IrStmt;
 use crate::mapping::ir::{
     EnumVariant, Expr, IrCharLiteral, IrFloatKind, IrIntKind, IrItem, IrModule, IrStringLiteral,
-    IrType, IrUIntKind, Item, SizeofOperand, Spanned, Stmt, StringContext, StructField,
+    IrType, IrUIntKind, Item, MatchPattern, SizeofOperand, Spanned, Stmt, StringContext,
+    StructField,
 };
 
 use keywords::sanitize_identifier;
@@ -271,7 +272,7 @@ impl<'a> Emitter<'a> {
                 then_branch,
                 else_branch,
             } => {
-                w.write_line(&format!("if {} {{", self.expr_to_string(condition)));
+                w.write_line(&format!("if {} {{", self.cond_to_string(condition)));
                 w.indent();
                 self.emit_stmts(w, then_branch);
                 w.dedent();
@@ -287,7 +288,7 @@ impl<'a> Emitter<'a> {
                 }
             }
             IrStmt::While { condition, body } => {
-                w.write_line(&format!("while {} {{", self.expr_to_string(condition)));
+                w.write_line(&format!("while {} {{", self.cond_to_string(condition)));
                 w.indent();
                 self.emit_stmts(w, body);
                 w.dedent();
@@ -332,6 +333,54 @@ impl<'a> Emitter<'a> {
                 w.write_comment("default");
                 self.emit_stmts(w, body);
             }
+            IrStmt::Match { scrutinee, arms } => {
+                w.write_line(&format!("match {} {{", self.expr_to_string(scrutinee)));
+                w.indent();
+                for arm in arms {
+                    let pattern = match &arm.pattern {
+                        MatchPattern::Literal { value } => value.clone(),
+                        MatchPattern::Const { expr } => {
+                            format!("const {{ {} }}", self.expr_to_string(expr))
+                        }
+                        MatchPattern::Default => "_".to_string(),
+                    };
+                    w.write_line(&format!("{pattern} => {{"));
+                    w.indent();
+                    self.emit_stmts(w, &arm.body);
+                    w.dedent();
+                    w.write_line("}");
+                }
+                w.dedent();
+                w.write_line("}");
+            }
+            IrStmt::LoopLabeled { label, body } => {
+                w.write_line(&format!("'{label}: loop {{"));
+                w.indent();
+                self.emit_stmts(w, body);
+                w.dedent();
+                w.write_line("}");
+            }
+            IrStmt::BreakTo { label } => {
+                w.write_line(&format!("break '{label};"));
+            }
+            IrStmt::Let {
+                name,
+                mutable,
+                ty,
+                init,
+            } => {
+                let ident = self.sanitize(name);
+                let mutability = if *mutable { "mut " } else { "" };
+                let annotation = match ty {
+                    Some(t) => format!(": {}", self.type_to_string(t)),
+                    None => String::new(),
+                };
+                let value = match init {
+                    Some(e) => format!(" = {}", self.expr_to_string(e)),
+                    None => String::new(),
+                };
+                w.write_line(&format!("let {mutability}{ident}{annotation}{value};"));
+            }
             IrStmt::Return { value } => match value {
                 Some(expr) => w.write_line(&format!("return {};", self.expr_to_string(expr))),
                 None => w.write_line("return;"),
@@ -351,6 +400,23 @@ impl<'a> Emitter<'a> {
     }
 
     // -- expressions --------------------------------------------------------
+
+    /// Render a control-flow condition. `if` / `while` conditions must not be
+    /// wrapped in parentheses (`unused_parens` under `rustc -D warnings`), so
+    /// a top-level binary emits without its wrapper; operands keep their own
+    /// grouping.
+    fn cond_to_string(&self, expr: &Expr) -> String {
+        match &expr.expr {
+            IrExpr::BinaryExpr { op, left, right } => {
+                format!(
+                    "{} {op} {}",
+                    self.expr_to_string(left),
+                    self.expr_to_string(right)
+                )
+            }
+            _ => self.expr_to_string(expr),
+        }
+    }
 
     fn expr_to_string(&self, expr: &Expr) -> String {
         match &expr.expr {
@@ -595,6 +661,8 @@ fn body_has_goto(stmts: &[Stmt]) -> bool {
             ..
         } => body_has_goto(then_branch) || else_branch.as_deref().is_some_and(body_has_goto),
         IrStmt::ForRange { body, .. } => body_has_goto(body),
+        IrStmt::LoopLabeled { body, .. } => body_has_goto(body),
+        IrStmt::Match { arms, .. } => arms.iter().any(|arm| body_has_goto(&arm.body)),
         _ => false,
     })
 }

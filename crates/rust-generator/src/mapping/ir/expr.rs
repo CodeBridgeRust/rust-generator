@@ -1,8 +1,8 @@
 //! C expression → Rust IR expression mapping.
 
+use super::literal::IrStringLiteral;
 use super::meta::IrNodeMeta;
 use super::types::IrType;
-use super::literal::IrStringLiteral;
 
 /// A Rust wrapper for expressions with diagnostics metadata.
 #[derive(Debug, Clone, PartialEq, Eq)]

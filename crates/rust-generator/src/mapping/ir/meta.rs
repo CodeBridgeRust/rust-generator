@@ -19,6 +19,9 @@ pub struct IrNodeMeta {
 impl IrNodeMeta {
     /// Create a new `IrNodeMeta` from a source span and AST kind.
     pub fn new(span: crate::error::Span, kind: crate::ast::NodeKind) -> Self {
-        Self { ast_span: span, ast_kind: kind }
+        Self {
+            ast_span: span,
+            ast_kind: kind,
+        }
     }
 }

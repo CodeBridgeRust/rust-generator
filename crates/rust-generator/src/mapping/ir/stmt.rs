@@ -2,6 +2,7 @@
 
 use super::expr::Expr;
 use super::meta::IrNodeMeta;
+use super::types::IrType;
 
 /// A Rust wrapper for statements with diagnostics metadata.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,10 +35,7 @@ pub enum IrStmt {
     },
 
     /// `while (cond) body` — pre-test loop.
-    While {
-        condition: Expr,
-        body: Vec<Stmt>,
-    },
+    While { condition: Expr, body: Vec<Stmt> },
 
     /// `loop { ... }` — Rust infinite loop.
     ///
@@ -45,9 +43,7 @@ pub enum IrStmt {
     /// original body statements followed by `If { !Truthy(cond) → [Break] }`
     /// (`docs/codegen-map.md` §3.6): the post-test exit lives inside the loop
     /// body, so no dedicated `do-while` IR node is required.
-    Loop {
-        body: Vec<Stmt>,
-    },
+    Loop { body: Vec<Stmt> },
 
     /// Canonical C `for` lowered to a Rust range loop.
     ///
@@ -87,6 +83,50 @@ pub enum IrStmt {
         body: Vec<Stmt>,
     },
 
+    /// `match scrutinee { pattern => { body } ... }` — a `switch` lowered
+    /// without fallthrough (`docs/codegen-map.md` §3.6).
+    Match {
+        /// The controlling expression.
+        scrutinee: Expr,
+        /// The arms, source order; the `_` arm (if any) is moved last.
+        arms: Vec<MatchArm>,
+    },
+
+    /// `'label: loop { ... }` — labeled infinite loop.
+    ///
+    /// A `switch` **with** fallthrough lowers to a labeled `loop` whose body
+    /// is an `if __sw == C { ... }` chain ending in `break 'label;`
+    /// (ТЗ §13.12). A nested `match` is forbidden for fallthrough switches.
+    LoopLabeled {
+        /// Loop label name (the emitter renders it as `'{label}`).
+        label: String,
+        /// Loop body statements.
+        body: Vec<Stmt>,
+    },
+
+    /// `break 'label;` — labeled break (switch fallthrough machinery).
+    BreakTo {
+        /// Target loop label name (rendered as `break '{label};`).
+        label: String,
+    },
+
+    /// `let [mut] name[: ty] [= init];` — compiler-generated local binding.
+    ///
+    /// Used only for lowering-synthesised names (`__sw` for fallthrough
+    /// switches, `__state` for the `goto` state machine). The state-machine
+    /// binding lives **inside** the function body, never at module level
+    /// (`docs/codegen-map.md` §3.6 `GotoStatement`).
+    Let {
+        /// Binding name (emitted through the identifier sanitiser).
+        name: String,
+        /// Whether the binding is `mut`.
+        mutable: bool,
+        /// Optional type annotation.
+        ty: Option<IrType>,
+        /// Optional initialiser.
+        init: Option<Expr>,
+    },
+
     /// `return [expr];` — return statement.
     Return {
         /// `None` → bare `return;` (void return).
@@ -100,6 +140,12 @@ pub enum IrStmt {
     Continue,
 
     /// `goto label;` — unconditional jump.
+    ///
+    /// `GotoStatement` + `LabelStatement` in a function body are rewritten by
+    /// lowering into a `let mut __state … loop { match __state … }` state
+    /// machine (ТЗ §13.13) built from this node list — a `Goto` reaching the
+    /// emitter means the jump crossed block boundaries and only a
+    /// `W_UNSUPPORTED_CONSTRUCT` fallback remains.
     Goto {
         /// The target label name.
         label: String,
@@ -115,4 +161,30 @@ pub enum IrStmt {
 
     /// `expr;` — a bare expression statement.
     Expression(Expr),
+}
+
+/// One arm of an `IrStmt::Match`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MatchArm {
+    /// Arm pattern.
+    pub pattern: MatchPattern,
+    /// Arm body statements (`switch`-level `break` already elided).
+    pub body: Vec<Stmt>,
+}
+
+/// Pattern of a `match` arm lowered from `case` / `default`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MatchPattern {
+    /// Integer-literal pattern (`case 1:` → `1 =>`).
+    Literal {
+        /// Literal text, emitted verbatim.
+        value: String,
+    },
+    /// Non-literal constant expression (`case CONST:` → `const { CONST } =>`).
+    Const {
+        /// The constant expression.
+        expr: Expr,
+    },
+    /// Catch-all `_ =>` (lowered `default:`).
+    Default,
 }

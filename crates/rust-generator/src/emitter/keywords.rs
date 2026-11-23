@@ -13,17 +13,15 @@ use std::borrow::Cow;
 
 /// Rust keywords and strict reserved words that cannot be used as identifiers.
 const RUST_KEYWORDS: &[&str] = &[
-    "as", "async", "await", "become", "box", "break", "const", "continue", "crate", "do",
-    "dyn", "else", "enum", "extern", "false", "final", "fn", "for", "if", "impl", "in", "let",
-    "loop", "macro", "match", "mod", "move", "mut", "override", "priv", "pub", "ref", "return",
-    "self", "Self", "static", "struct", "super", "trait", "true", "try", "type", "typeof",
-    "union", "unsafe", "unsized", "use", "virtual", "where", "while", "yield",
+    "as", "async", "await", "become", "box", "break", "const", "continue", "crate", "do", "dyn",
+    "else", "enum", "extern", "false", "final", "fn", "for", "if", "impl", "in", "let", "loop",
+    "macro", "match", "mod", "move", "mut", "override", "priv", "pub", "ref", "return", "self",
+    "Self", "static", "struct", "super", "trait", "true", "try", "type", "typeof", "union",
+    "unsafe", "unsized", "use", "virtual", "where", "while", "yield",
 ];
 
 /// Contextual keywords that are unsafe to reuse as item/field names.
-const CONTEXTUAL_KEYWORDS: &[&str] = &[
-    "abstract", "become", "gen", "yield",
-];
+const CONTEXTUAL_KEYWORDS: &[&str] = &["abstract", "become", "gen", "yield"];
 
 /// Returns `true` when `name` is a Rust keyword that must not appear bare.
 pub fn is_rust_keyword(name: &str) -> bool {
@@ -85,7 +83,10 @@ mod tests {
 
     #[test]
     fn plain_identifier_is_borrowed() {
-        assert!(matches!(sanitize_identifier("count", "_"), Cow::Borrowed("count")));
+        assert!(matches!(
+            sanitize_identifier("count", "_"),
+            Cow::Borrowed("count")
+        ));
     }
 
     #[test]

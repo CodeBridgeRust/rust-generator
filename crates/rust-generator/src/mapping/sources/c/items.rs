@@ -48,7 +48,7 @@ use crate::mapping::ir::{
     EnumVariant, Expr, IrIntKind, IrItem, IrType, IrUIntKind, Item, Spanned, StructField,
 };
 
-use super::stmt::lower_block;
+use super::stmt::{lower_block, lower_gotos_in_body};
 use super::types::TypeCtx;
 
 // ---------------------------------------------------------------------------
@@ -237,7 +237,10 @@ pub(crate) fn lower_enum(ctx: &mut TypeCtx<'_>, idx: usize) -> Item {
             }
         };
 
-        variants.push(EnumVariant { name, value: Some(value) });
+        variants.push(EnumVariant {
+            name,
+            value: Some(value),
+        });
     }
 
     Item {
@@ -267,7 +270,10 @@ pub(crate) fn lower_enum(ctx: &mut TypeCtx<'_>, idx: usize) -> Item {
 /// as having no storage class.
 pub(crate) fn lower_variable(ctx: &mut TypeCtx<'_>, idx: usize) -> Item {
     let (mut name, mut storage_class) = match ctx.node_data(idx) {
-        Some(NodeData::VariableDecl { name, storage_class }) => (name.clone(), storage_class.clone()),
+        Some(NodeData::VariableDecl {
+            name,
+            storage_class,
+        }) => (name.clone(), storage_class.clone()),
         _ => (String::new(), String::new()),
     };
 
@@ -339,7 +345,10 @@ fn lower_variable_init(ctx: &mut TypeCtx<'_>, idx: usize) -> Option<Expr> {
 /// means `void` (a `void` return emits no `-> ()` arrow).
 pub(crate) fn lower_function(ctx: &mut TypeCtx<'_>, idx: usize) -> Item {
     let (name, storage_class) = match ctx.node_data(idx) {
-        Some(NodeData::FunctionDef { name, storage_class }) => (name.clone(), storage_class.clone()),
+        Some(NodeData::FunctionDef {
+            name,
+            storage_class,
+        }) => (name.clone(), storage_class.clone()),
         _ => (String::new(), String::new()),
     };
 
@@ -377,7 +386,14 @@ pub(crate) fn lower_function(ctx: &mut TypeCtx<'_>, idx: usize) -> Item {
         .map(|&c| ctx.lower_type(c))
         .unwrap_or(IrType::Void);
 
-    let body = body_idx.map(|b| lower_block(ctx, b));
+    // goto / labels anywhere in the body are rewritten into the function-local
+    // `__state` state machine here — inside `IrFn.body`, never at module level
+    // (docs/codegen-map.md §3.6 `GotoStatement`).
+    let body = body_idx.map(|b| {
+        let mut stmts = lower_block(ctx, b);
+        lower_gotos_in_body(ctx, &mut stmts, idx);
+        stmts
+    });
 
     Item {
         meta: ctx.meta(idx),
@@ -421,7 +437,10 @@ fn is_return_type_kind(ctx: &TypeCtx<'_>, idx: usize, fn_name: &str) -> bool {
 fn integer_expr(value: String, meta: crate::mapping::ir::IrNodeMeta) -> Expr {
     Expr {
         meta,
-        expr: IrExpr::IntegerLiteral { value, suffix: None },
+        expr: IrExpr::IntegerLiteral {
+            value,
+            suffix: None,
+        },
     }
 }
 

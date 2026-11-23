@@ -9,3 +9,9 @@ description = "Rust code generator: transforms C AST JSON into Rust source code"
 serde = { workspace = true }
 serde_json = { workspace = true }
 jsonschema = "0.20"
+
+# Workspace-level compile tests (ТЗ §10 layout): generated Rust is built with
+# `rustc --edition 2021 -D warnings`.
+[[test]]
+name = "compile_generated"
+path = "../../tests/compile_generated.rs"

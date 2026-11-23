@@ -70,3 +70,11 @@ pub const E_DESERIALIZATION: &str = "E_DESERIALIZATION";
 
 /// AST errors present and ast_errors_fail_on_error is true.
 pub const E_AST_ERRORS_FAILED: &str = "E_AST_ERRORS_FAILED";
+
+/// `switch` with fallthrough translated to the `'sw: loop` +
+/// `if __sw == C` chain (info, ТЗ §13.12, docs/codegen-map.md §3.6).
+pub const I_SWITCH_FALLTHROUGH_TRANSLATED: &str = "I_SWITCH_FALLTHROUGH_TRANSLATED";
+
+/// `goto` / labels translated to the function-local `__state` state machine
+/// (info, ТЗ §13.13, docs/codegen-map.md §3.6).
+pub const I_GOTO_TRANSLATED_STATE_MACHINE: &str = "I_GOTO_TRANSLATED_STATE_MACHINE";
