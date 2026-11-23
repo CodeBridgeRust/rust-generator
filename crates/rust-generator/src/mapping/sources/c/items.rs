@@ -48,6 +48,7 @@ use crate::mapping::ir::{
     EnumVariant, Expr, IrIntKind, IrItem, IrType, IrUIntKind, Item, Spanned, StructField,
 };
 
+use super::stmt::lower_block;
 use super::types::TypeCtx;
 
 // ---------------------------------------------------------------------------
@@ -321,6 +322,96 @@ fn lower_variable_init(ctx: &mut TypeCtx<'_>, idx: usize) -> Option<Expr> {
         }
     }
     None
+}
+
+// ---------------------------------------------------------------------------
+// Function definition / prototype
+// ---------------------------------------------------------------------------
+
+/// Lower a `FunctionDefinition`.
+///
+/// The prototype / definition split follows the ТЗ §5.7 heuristic: a
+/// `CompoundStatement` child marks a full definition (its children become the
+/// function body); without one the item is a prototype and `body` is `None`,
+/// so the emitter renders it inside an `extern "C"` block (`docs/codegen-map.md`
+/// §3.2). The return type is the first explicit type subtree among the children
+/// that is not a parameter, the body, or the declarator's own name — its absence
+/// means `void` (a `void` return emits no `-> ()` arrow).
+pub(crate) fn lower_function(ctx: &mut TypeCtx<'_>, idx: usize) -> Item {
+    let (name, storage_class) = match ctx.node_data(idx) {
+        Some(NodeData::FunctionDef { name, storage_class }) => (name.clone(), storage_class.clone()),
+        _ => (String::new(), String::new()),
+    };
+
+    let kids = ctx.child_indices(idx);
+
+    // A `CompoundStatement` child is the definition marker (ТЗ §5.7); the last
+    // such child is the body.
+    let body_idx = kids
+        .iter()
+        .rev()
+        .find(|&&c| ctx.node_kind(c) == NodeKind::CompoundStatement)
+        .copied();
+
+    // Parameters are the `ParameterDeclaration` children. A childless one is a
+    // C `(void)` placeholder and produces no Rust parameter.
+    let param_idxs: Vec<usize> = kids
+        .iter()
+        .filter(|&&c| ctx.node_kind(c) == NodeKind::ParameterDeclaration)
+        .filter(|&&c| !ctx.child_indices(c).is_empty())
+        .copied()
+        .collect();
+    let params: Vec<Spanned> = param_idxs
+        .into_iter()
+        .map(|c| Spanned {
+            meta: ctx.meta(c),
+            ty: ctx.lower_declaration_type(c),
+        })
+        .collect();
+
+    // Return type: the first explicit type subtree that is not a parameter, the
+    // body, or the declarator's name. Absent → `void`.
+    let ret_ty = kids
+        .iter()
+        .find(|&&c| is_return_type_kind(ctx, c, &name))
+        .map(|&c| ctx.lower_type(c))
+        .unwrap_or(IrType::Void);
+
+    let body = body_idx.map(|b| lower_block(ctx, b));
+
+    Item {
+        meta: ctx.meta(idx),
+        item: IrItem::Function {
+            name,
+            ret: Spanned {
+                meta: ctx.meta(idx),
+                ty: ret_ty,
+            },
+            params,
+            body,
+            storage_class,
+        },
+    }
+}
+
+/// Whether the child at `idx` supplies a function's return type. A bare
+/// identifier counts only when it is not the declarator's own name (which the
+/// schema also nests as an `Identifier` child).
+fn is_return_type_kind(ctx: &TypeCtx<'_>, idx: usize, fn_name: &str) -> bool {
+    match ctx.node_kind(idx) {
+        NodeKind::TypeSpecifier
+        | NodeKind::PointerType
+        | NodeKind::ArrayType
+        | NodeKind::FunctionType
+        | NodeKind::StructDeclaration
+        | NodeKind::UnionDeclaration
+        | NodeKind::EnumDeclaration => true,
+        NodeKind::Identifier => match ctx.node_data(idx) {
+            Some(NodeData::Identifier { name }) => !name.is_empty() && name != fn_name,
+            _ => false,
+        },
+        _ => false,
+    }
 }
 
 // ---------------------------------------------------------------------------

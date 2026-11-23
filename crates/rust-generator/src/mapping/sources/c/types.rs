@@ -513,7 +513,7 @@ impl<'a> TypeCtx<'a> {
 
     // -- FunctionType ------------------------------------------------------------
 
-    fn lower_function(&mut self, idx: usize) -> IrType {
+    pub(crate) fn lower_function(&mut self, idx: usize) -> IrType {
         let mut ret: Option<IrType> = None;
         let mut params: Vec<Spanned> = Vec::new();
         let mut variadic = false;

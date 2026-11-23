@@ -39,21 +39,29 @@ pub enum IrStmt {
         body: Vec<Stmt>,
     },
 
-    /// `do body while (cond);` — post-test loop.
-    DoWhile {
+    /// `loop { ... }` — Rust infinite loop.
+    ///
+    /// C `do { body } while (cond);` lowers to a `Loop` whose body is the
+    /// original body statements followed by `If { !Truthy(cond) → [Break] }`
+    /// (`docs/codegen-map.md` §3.6): the post-test exit lives inside the loop
+    /// body, so no dedicated `do-while` IR node is required.
+    Loop {
         body: Vec<Stmt>,
-        condition: Expr,
     },
 
-    /// `for (init; cond; inc) body` — for loop.
-    For {
-        /// Optional initializer (may be `None` for C11+ label-less loops).
-        init: Option<Box<Stmt>>,
-        /// Loop condition (empty → infinite loop).
-        condition: Option<Expr>,
-        /// Increment / step expression.
-        increment: Option<Expr>,
-        /// Loop body.
+    /// Canonical C `for` lowered to a Rust range loop.
+    ///
+    /// `for (var = <const>; var < to; var++)` → `for var in from..to { body }`.
+    /// A non-canonical `for` lowers to `Compound { init; While { cond, body +
+    /// step } }` and never uses this node (`docs/codegen-map.md` §3.6).
+    ForRange {
+        /// Loop variable name (the emitter applies the keyword suffix).
+        var: String,
+        /// Inclusive lower bound — the `for`-init value.
+        from: Expr,
+        /// Exclusive upper bound — the `var < to` condition's right operand.
+        to: Expr,
+        /// Loop body statements.
         body: Vec<Stmt>,
     },
 

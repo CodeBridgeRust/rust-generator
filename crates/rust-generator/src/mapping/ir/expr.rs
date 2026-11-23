@@ -116,6 +116,18 @@ pub enum IrExpr {
         else_branch: Box<Expr>,
     },
 
+    /// C truthiness coercion: `x` used as a boolean condition.
+    ///
+    /// The emitter renders this as `(x) != 0` so a C scalar (`int`, pointer,
+    /// `_Bool`) tests against zero with exact C semantics — no implicit Rust
+    /// `bool` conversion is performed in the emitter (`docs/codegen-map.md`
+    /// §3.6). Lowering wraps every `if` / `while` / `do-while` / `for`
+    /// condition in `Truthy`.
+    Truthy {
+        /// The scalar operand being tested against zero.
+        operand: Box<Expr>,
+    },
+
     /// `sizeof(type)` or `sizeof expr` (C11+ _Generic not yet).
     SizeofExpr {
         /// Whether this is `sizeof...` (variadic).

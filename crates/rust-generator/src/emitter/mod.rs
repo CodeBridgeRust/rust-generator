@@ -293,34 +293,27 @@ impl<'a> Emitter<'a> {
                 w.dedent();
                 w.write_line("}");
             }
-            IrStmt::DoWhile { body, condition } => {
-                // Rust has no do-while; desugar to `loop` with a trailing break.
+            IrStmt::Loop { body } => {
                 w.write_line("loop {");
                 w.indent();
                 self.emit_stmts(w, body);
-                w.write_line(&format!("if !({}) {{ break; }}", self.expr_to_string(condition)));
                 w.dedent();
                 w.write_line("}");
             }
-            IrStmt::For {
-                init,
-                condition,
-                increment,
+            IrStmt::ForRange {
+                var,
+                from,
+                to,
                 body,
             } => {
-                if let Some(init_stmt) = init {
-                    self.emit_stmt(w, init_stmt);
-                }
-                let cond = match condition {
-                    Some(expr) => self.expr_to_string(expr),
-                    None => "true".to_string(),
-                };
-                w.write_line(&format!("while {cond} {{"));
+                let ident = self.sanitize(var);
+                w.write_line(&format!(
+                    "for {ident} in {}..{} {{",
+                    self.expr_to_string(from),
+                    self.expr_to_string(to)
+                ));
                 w.indent();
                 self.emit_stmts(w, body);
-                if let Some(step) = increment {
-                    w.write_line(&format!("{};", self.expr_to_string(step)));
-                }
                 w.dedent();
                 w.write_line("}");
             }
@@ -378,8 +371,10 @@ impl<'a> Emitter<'a> {
                 let target = self.expr_to_string(operand);
                 match op.as_str() {
                     "-" => format!("-{target}"),
-                    "!" => format!("!{target}"),
-                    "~" => format!("!{target}"),
+                    // `!` binds tighter than `!=`, so a `Truthy` operand must be
+                    // parenthesized to yield `!(x != 0)` and not `(!x) != 0`.
+                    "!" => format!("!({target})"),
+                    "~" => format!("!({target})"),
                     "*" => format!("(*{target})"),
                     "&" => format!("&{target}"),
                     "++" => format!("({target} + 1)"),
@@ -429,6 +424,7 @@ impl<'a> Emitter<'a> {
                 self.expr_to_string(then_branch),
                 self.expr_to_string(else_branch)
             ),
+            IrExpr::Truthy { operand } => format!("({}) != 0", self.expr_to_string(operand)),
             IrExpr::SizeofExpr { operand, .. } => match operand {
                 SizeofOperand::Type(ty) => {
                     format!("core::mem::size_of::<{}>()", self.type_to_string(ty))
@@ -589,7 +585,7 @@ fn body_has_goto(stmts: &[Stmt]) -> bool {
         IrStmt::Goto { .. } => true,
         IrStmt::Compound { body }
         | IrStmt::While { body, .. }
-        | IrStmt::DoWhile { body, .. }
+        | IrStmt::Loop { body }
         | IrStmt::Switch { body, .. }
         | IrStmt::Case { body, .. }
         | IrStmt::Default { body } => body_has_goto(body),
@@ -598,7 +594,7 @@ fn body_has_goto(stmts: &[Stmt]) -> bool {
             else_branch,
             ..
         } => body_has_goto(then_branch) || else_branch.as_deref().is_some_and(body_has_goto),
-        IrStmt::For { body, .. } => body_has_goto(body),
+        IrStmt::ForRange { body, .. } => body_has_goto(body),
         _ => false,
     })
 }

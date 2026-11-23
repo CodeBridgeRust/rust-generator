@@ -9,6 +9,7 @@
 //! valid — possibly empty — `IrModule` for them.
 
 mod items;
+mod stmt;
 mod types;
 
 use crate::ast::{NodeData, NodeId, NodeKind};
@@ -20,7 +21,7 @@ use crate::mapping::sources::{LoweringError, SourceLowering};
 
 use types::TypeCtx;
 
-use items::{lower_enum, lower_struct, lower_union, lower_variable};
+use items::{lower_enum, lower_function, lower_struct, lower_union, lower_variable};
 
 /// C lowering implementation.
 #[derive(Debug, Clone, Copy, Default)]
@@ -80,6 +81,7 @@ impl SourceLowering for CLowering {
                 NodeKind::UnionDeclaration => module.items.push(lower_union(&mut ctx, idx)),
                 NodeKind::EnumDeclaration => module.items.push(lower_enum(&mut ctx, idx)),
                 NodeKind::VariableDeclaration => module.items.push(lower_variable(&mut ctx, idx)),
+                NodeKind::FunctionDefinition => module.items.push(lower_function(&mut ctx, idx)),
                 _ => {}
             }
         }
