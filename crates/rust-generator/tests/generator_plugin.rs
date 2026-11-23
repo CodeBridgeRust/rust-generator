@@ -3,15 +3,16 @@
 //! Covers:
 //! - Language check: unsupported language → `E_UNSUPPORTED_LANGUAGE`
 //! - Version check: missing/null version → `E_SCHEMA_VALIDATION`
-//! - Minor version mismatch → `E_MINOR_VERSION_MISMATCH` (Info diagnostic)
+//! - Minor version mismatch → `I_MINOR_VERSION_MISMATCH` (Info diagnostic)
 //! - Normal flow: valid input passes all checks
 
 use rust_generator::diagnostics::{
-    E_AST_ERRORS_FAILED, E_DESERIALIZATION, E_MINOR_VERSION_MISMATCH, E_SCHEMA_VALIDATION,
+    E_AST_ERRORS_FAILED, E_DESERIALIZATION, I_MINOR_VERSION_MISMATCH, E_SCHEMA_VALIDATION,
     E_UNSUPPORTED_LANGUAGE,
 };
 use rust_generator::{
-    create_generator, GenerateInput, GenerationStatus, GeneratorConfig, GeneratorPlugin,
+    create_generator, validate_ast_json, ValidationError, GenerateInput, GenerationStatus,
+    GeneratorConfig, GeneratorPlugin,
 };
 
 // ===========================================================================
@@ -210,7 +211,7 @@ fn minor_version_mismatch_info_diagnostic() {
     let minor_diag = gen_result
         .diagnostics
         .iter()
-        .find(|d| d.code == E_MINOR_VERSION_MISMATCH);
+        .find(|d| d.code == I_MINOR_VERSION_MISMATCH);
     assert!(
         minor_diag.is_some(),
         "Should have minor version mismatch diagnostic, got: {:?}",
@@ -391,4 +392,43 @@ fn describe_returns_metadata() {
     assert_eq!(info.target_language, "rust");
     assert!(!info.version.is_empty());
     assert!(!info.supported_sources.is_empty());
+}
+
+// ===========================================================================
+// `validate_ast_json` — public API (generator-api.md §3.5)
+// ===========================================================================
+
+#[test]
+fn validate_ast_json_valid_returns_full_info() {
+    let info = validate_ast_json(valid_ast_json()).expect("valid AST must pass");
+    assert_eq!(info.language, "c");
+    assert_eq!(info.version, "1.0");
+    assert_eq!(info.node_count, 1);
+    assert_eq!(info.kind_counts.get("TranslationUnit").copied(), Some(1));
+    assert!(info.supported, "c / 1.0 ∈ supported_sources()");
+}
+
+#[test]
+fn validate_ast_json_invalid_json_maps_to_validation_error() {
+    let err = validate_ast_json("not json").expect_err("must fail");
+    assert!(matches!(err, ValidationError::InvalidJson(_)), "{err}");
+}
+
+#[test]
+fn validate_ast_json_major_version_2_is_schema_error() {
+    // `ast-schema.json` v1.0 pins `"version": "1.0"` via `const` — a 2.x AST
+    // fails schema validation in `validate_ast_json`; the MAJOR-range check
+    // (`E_UNSUPPORTED_AST_VERSION`) lives in `generate` (checked pre-schema).
+    let ast = valid_ast_json().replace("\"version\": \"1.0\"", "\"version\": \"2.0\"");
+    let err = validate_ast_json(&ast).expect_err("2.0 must be rejected by the 1.0 schema");
+    assert!(matches!(err, ValidationError::SchemaMismatch(_)), "{err}");
+}
+
+#[test]
+fn validate_ast_json_cpp_is_schema_error() {
+    // Schema v1.0 pins `"language": "c"` via `const`; `cpp` never reaches the
+    // `supported` computation (generator-level `E_UNSUPPORTED_LANGUAGE` is a
+    // `generate` concern).
+    let err = validate_ast_json(cpp_ast()).expect_err("cpp must be rejected by the c-only schema");
+    assert!(matches!(err, ValidationError::SchemaMismatch(_)), "{err}");
 }

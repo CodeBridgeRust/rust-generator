@@ -52,7 +52,8 @@ pub const E_INVALID_CONFIG: &str = "E_INVALID_CONFIG";
 pub const E_AST_VERSION_MISMATCH: &str = "E_AST_VERSION_MISMATCH";
 
 /// AST version minor mismatch (informational, generation continues).
-pub const E_MINOR_VERSION_MISMATCH: &str = "E_MINOR_VERSION_MISMATCH";
+/// Info-level code: the `I_` prefix is mandated by `docs/diagnostics.md` §4.3.
+pub const I_MINOR_VERSION_MISMATCH: &str = "I_MINOR_VERSION_MISMATCH";
 
 /// AST language not supported by this generator.
 pub const E_UNSUPPORTED_LANGUAGE: &str = "E_UNSUPPORTED_LANGUAGE";

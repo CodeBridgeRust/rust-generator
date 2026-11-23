@@ -235,25 +235,29 @@ pub fn generate(input: GenerateInput<'_>) -> Result<GenerateResult, GenerateErro
 /// Returns `Err(ValidationError)` on malformed JSON or structural mismatches.
 /// Returns `Ok(AstInfo)` on success, including whether the AST is supported
 /// by this generator.
-pub fn validate_ast_json(_json: &str) -> Result<AstInfo, ValidationError> {
-    // TODO: Implement AST validation on the next stage.
-    // This will:
-    //  1. Parse JSON → check basic structure (version, language, etc.)
-    //  2. Validate each node's (kind, data) pair against the schema
-    //  3. Check child index bounds, error index bounds
-    //  4. Produce AstInfo with kind_counts, unknown_kinds, supported flag
-    //  5. Check against supported_sources() for the `supported` field
-    Ok(AstInfo {
-        version: "1.0".to_string(),
-        language: "c".to_string(),
-        source_length: 0,
-        node_count: 0,
-        root: 0,
-        error_count: 0,
-        kind_counts: std::collections::BTreeMap::new(),
-        unknown_kinds: Vec::new(),
-        supported: true,
-    })
+pub fn validate_ast_json(json: &str) -> Result<AstInfo, ValidationError> {
+    // Full input pipeline: schema validation, two-step deserialization,
+    // domain validation (spans / child indices / error indices) and AstInfo
+    // construction — identical to what `generate` runs internally.
+    let parsed = crate::input::parse_and_validate(json).map_err(|e| match e {
+        GenerateError::SchemaValidation(msg) => ValidationError::SchemaMismatch(msg),
+        GenerateError::Deserialization(msg) => ValidationError::InvalidJson(msg),
+        other => ValidationError::SchemaMismatch(other.to_string()),
+    })?;
+
+    let mut info = parsed.info;
+    // `supported` is not an input-pipeline concern: compute it against this
+    // generator's declared `supported_sources()` (N×M contract, §7.1).
+    let gen = RustGenerator;
+    info.supported = gen.supported_sources().iter().any(|s| {
+        s.language == info.language
+            && RustGenerator::ast_version_in_range(
+                &info.version,
+                s.min_ast_version.as_ref(),
+                s.max_ast_version.as_deref(),
+            )
+    });
+    Ok(info)
 }
 
 /// Returns metadata about the generator without parsing AST.
@@ -437,7 +441,7 @@ impl RustGenerator {
                 if Self::has_minor_mismatch(&version, s.min_ast_version.as_ref()) {
                     diagnostics.push(Diagnostic {
                         severity: crate::error::Severity::Info,
-                        code: diagnostics::E_MINOR_VERSION_MISMATCH.to_string(),
+                        code: diagnostics::I_MINOR_VERSION_MISMATCH.to_string(),
                         message: format!(
                             "AST minor version {} is outside the recommended range [{}..{}], generation may be incomplete",
                             version, s.min_ast_version,

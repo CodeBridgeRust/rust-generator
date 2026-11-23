@@ -70,6 +70,10 @@ pub use crate::mapping::ir::IrModule;
 /// Every concrete implementation must be `Send + Sync` so a single
 /// instance can be reused across threads.
 pub trait SourceLowering: Send + Sync {
+    /// The source language this branch lowers (`"c"` for `CLowering`,
+    /// ТЗ §13.1). The registry (`select_lowering`) keys on it.
+    fn language(&self) -> &'static str;
+
     /// Lower the parsed AST into an intermediate representation.
     ///
     /// - `ast` — fully parsed and validated AST (output of `parse_and_validate`).
@@ -168,6 +172,13 @@ mod tests {
             language: "cpp".to_string(),
         };
         assert!(err.to_string().contains("cpp"));
+    }
+
+    /// CLowering::language() reports "c" (trait method, ТЗ §13.1).
+    #[test]
+    fn clowering_language_is_c() {
+        let lowering = select_lowering("c").expect("c branch must be registered");
+        assert_eq!(lowering.language(), "c");
     }
 
     /// CLowering::lower() returns Ok(empty IrModule) instead of panicking.

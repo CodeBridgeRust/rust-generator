@@ -9,7 +9,9 @@ pub enum CharPrefix {
     L,
     /// UTF-32 (char32_t*) — U prefix.
     U,
-    /// UTF-16 (char16_t*) — u8 (C23) prefix.
+    /// UTF-16 (char16_t*) — `u` prefix (lossy stub → `0 as u16`).
+    U16,
+    /// UTF-8 (char8_t*) — u8 (C23) prefix.
     U8,
 }
 

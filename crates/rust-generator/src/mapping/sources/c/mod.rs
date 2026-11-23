@@ -23,6 +23,10 @@ use types::TypeCtx;
 pub struct CLowering;
 
 impl SourceLowering for CLowering {
+    fn language(&self) -> &'static str {
+        "c"
+    }
+
     fn lower(
         &self,
         ast: &ParsedAst,
