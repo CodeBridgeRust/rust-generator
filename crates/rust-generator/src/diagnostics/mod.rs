@@ -32,6 +32,10 @@ pub const E_C_PARSER_SYNTAX: &str = "E_C_PARSER_SYNTAX";
 pub const E_C_PARSER_SEMANTIC: &str = "E_C_PARSER_SEMANTIC";
 pub const W_C_PARSER_STYLE: &str = "W_C_PARSER_STYLE";
 
+/// `restrict` qualifier dropped: Rust raw pointers have no `restrict`
+/// equivalent (info, ТЗ §13.8).
+pub const I_RESTRICT_IGNORED: &str = "I_RESTRICT_IGNORED";
+
 /// Internal: panic caught at FFI boundary.
 pub const E_INTERNAL_PANIC: &str = "E_INTERNAL_PANIC";
 

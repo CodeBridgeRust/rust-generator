@@ -24,7 +24,8 @@ pub struct Spanned {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum IrType {
     // --- Primitive types ---
-    /// C `void` / Rust `()`.
+    /// C `void` / Rust `core::ffi::c_void` in value position; in a return
+    /// position the emitter omits the `-> R` arrow (`emitter::return_arrow`).
     Void,
     /// C `bool` / Rust `bool`.
     Bool,
@@ -36,6 +37,10 @@ pub enum IrType {
     UInt(IrUIntKind),
     /// C floating-point types: `float`, `double`, `long double`.
     Float(IrFloatKind),
+    /// C `size_t` / Rust `usize`.
+    Usize,
+    /// C `ssize_t` / `ptrdiff_t` / Rust `isize`.
+    Isize,
 
     // --- Composite types ---
     /// C pointer: `T*` or `T const *`.
@@ -64,6 +69,15 @@ pub enum IrType {
     Typedef {
         /// The name of the typedef.
         name: String,
+    },
+
+    /// An unrepresentable / partially-supported type (VLA size, cyclic
+    /// typedef chain, unknown specifier). The emitter renders it as an
+    /// inline comment plus `()` so the output stays syntactically valid.
+    Opaque {
+        /// Human-readable reason surfaced in the emitted comment and the
+        /// matching `W_UNSUPPORTED_CONSTRUCT` diagnostic.
+        reason: String,
     },
 }
 

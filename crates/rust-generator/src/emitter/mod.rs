@@ -459,7 +459,11 @@ impl<'a> Emitter<'a> {
 
     fn type_to_string(&self, ty: &IrType) -> String {
         match ty {
-            IrType::Void => "()".to_string(),
+            // `void` in a value position is `core::ffi::c_void`; return
+            // positions never reach here (the arrow is omitted).
+            IrType::Void => "core::ffi::c_void".to_string(),
+            IrType::Usize => "usize".to_string(),
+            IrType::Isize => "isize".to_string(),
             IrType::Bool => "bool".to_string(),
             IrType::Char => "i8".to_string(),
             IrType::Int(kind) => match kind {
@@ -508,6 +512,7 @@ impl<'a> Emitter<'a> {
                 )
             }
             IrType::Named { name } | IrType::Typedef { name } => self.sanitize(name),
+            IrType::Opaque { reason } => format!("/* opaque: {reason} */ ()"),
         }
     }
 
