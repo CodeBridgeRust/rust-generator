@@ -36,6 +36,10 @@ pub const W_C_PARSER_STYLE: &str = "W_C_PARSER_STYLE";
 /// equivalent (info, ТЗ §13.8).
 pub const I_RESTRICT_IGNORED: &str = "I_RESTRICT_IGNORED";
 
+/// Anonymous `struct`/`union`/`enum` received a generated name
+/// (`AnonStructN` / `AnonUnionN` / `AnonEnumN`) — info, docs/diagnostics.md §4.3.
+pub const I_ANON_TYPE_GENERATED: &str = "I_ANON_TYPE_GENERATED";
+
 /// Internal: panic caught at FFI boundary.
 pub const E_INTERNAL_PANIC: &str = "E_INTERNAL_PANIC";
 

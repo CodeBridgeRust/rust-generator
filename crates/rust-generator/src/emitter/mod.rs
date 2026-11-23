@@ -200,30 +200,25 @@ impl<'a> Emitter<'a> {
         underlying: Option<&Spanned>,
         variants: &[EnumVariant],
     ) {
-        match underlying {
-            Some(spanned) => {
-                w.write_line(&format!("#[repr({})]", self.type_to_string(&spanned.ty)))
-            }
-            None => w.write_line("#[repr(i32)]"),
-        }
+        // A C `enum` is NOT lowered to a Rust `enum`: it becomes an integer
+        // type alias plus one `const` per enumerator (docs/codegen-map.md §3.4).
+        let base = match underlying {
+            Some(spanned) => self.type_to_string(&spanned.ty),
+            None => "i32".to_string(),
+        };
         let ident = match name {
             Some(n) => self.sanitize(n),
             None => "__anon".to_string(),
         };
-        w.write_line(&format!("{}enum {ident} {{", self.vis()));
-        w.indent();
+        w.write_line(&format!("{}type {ident} = {base};", self.vis()));
         for variant in variants {
             let vname = self.sanitize(&variant.name);
-            let discriminant = match &variant.value {
-                Some(expr) if matches!(expr.expr, IrExpr::IntegerLiteral { .. }) => {
-                    format!(" = {}", expr_value(expr))
-                }
-                _ => String::new(),
+            let value = match &variant.value {
+                Some(expr) => expr_value(expr),
+                None => "0".to_string(),
             };
-            w.write_line(&format!("{vname}{discriminant},"));
+            w.write_line(&format!("{}const {vname}: {ident} = {value};", self.vis()));
         }
-        w.dedent();
-        w.write_line("}");
     }
 
     fn emit_variable(

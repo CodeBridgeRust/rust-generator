@@ -1,0 +1,372 @@
+//! C declaration items → `IrItem` lowering (ТЗ §13, `docs/codegen-map.md` §3.3–§3.4).
+//!
+//! Covers `StructDeclaration`, `UnionDeclaration`, `EnumDeclaration` and
+//! `VariableDeclaration` at translation-unit / file scope. `TypedefDeclaration`
+//! and function items are lowered in `mod.rs` / later tasks.
+//!
+//! ## Hard constraints enforced here (task hand-off)
+//!
+//! - `struct` / `union` always map to `#[repr(C)]` items (the emitter emits
+//!   `#[repr(C)]` for every `IrItem::Struct` / `IrItem::Union`).
+//! - Anonymous aggregates get a deterministic generated name
+//!   (`AnonStruct1`, `AnonUnion1`, `AnonEnum1`, …) plus an
+//!   `I_ANON_TYPE_GENERATED` **info** diagnostic (docs/diagnostics.md §4.3).
+//! - An empty `struct` / `union` gets a single synthetic `_opaque: [u8; 0]`
+//!   field so the emitted `#[repr(C)]` item has at least one field (a fieldless
+//!   `#[repr(C)] struct Name { }` is not emitted).
+//! - `enum` is **not** lowered to a Rust `enum`: the emitter renders it as
+//!   `pub type NAME = <int>;` followed by `pub const VARIANT: NAME = <value>;`.
+//!   Implicit enumerator values are counted with a `last_enum_value` counter
+//!   that is **local to each `EnumDeclaration`** and never leaks across
+//!   neighbouring enums (docs/codegen-map.md §3.4 `Enumerator`).
+//! - `const` is a *type* qualifier, not a storage class. A `data.storage_class`
+//!   of `"const"` is an artefact → `W_UNSUPPORTED_CONSTRUCT` and the
+//!   declaration is then handled as if it had no storage class. The value-level
+//!   `const` token is already dropped by `types.rs` (`IrType` keeps pointer
+//!   `const`-ness only).
+//! - Variable storage class routing (within the existing IR model):
+//!   `static` → a Rust `static` (`IrItem::Variable { storage_class: "static" }`,
+//!   the emitter's `IrItem::Static` outcome); `extern` → an `extern "C"` block
+//!   (`IrItem::ExternBlock` outcome); everything else (file-scope C global) →
+//!   a `static` item.
+//!
+//! ## AST layout assumptions (schema v1.0)
+//!
+//! - `struct` / `union` members and function parameters share one declarator
+//!   form: a `ParameterDeclaration` child carrying `data.name` and a nested type
+//!   subtree (lowered with `TypeCtx::lower_declaration_type`).
+//! - `EnumDeclaration` children are `Enumerator` nodes (`data.type: "Enumerator"`,
+//!   `{ name, value: Option<String> }`); `value: None` / absent means implicit.
+//! - `VariableDeclaration` children are the type root plus an optional
+//!   initialiser expression. The declaration name lives in `data.name`.
+
+use crate::ast::{NodeData, NodeKind};
+use crate::diagnostics::{I_ANON_TYPE_GENERATED, W_UNSUPPORTED_CONSTRUCT};
+use crate::error::Severity;
+use crate::mapping::ir::expr::IrExpr;
+use crate::mapping::ir::{
+    EnumVariant, Expr, IrIntKind, IrItem, IrType, IrUIntKind, Item, Spanned, StructField,
+};
+
+use super::types::TypeCtx;
+
+// ---------------------------------------------------------------------------
+// Aggregate helpers (struct / union)
+// ---------------------------------------------------------------------------
+
+/// Lower `struct Name { fields }`. `Name` may be anonymous.
+pub(crate) fn lower_struct(ctx: &mut TypeCtx<'_>, idx: usize) -> Item {
+    let name = anon_or_named(ctx, idx, AnonKind::Struct);
+    let fields = lower_members(ctx, idx);
+    Item {
+        meta: ctx.meta(idx),
+        item: IrItem::Struct {
+            name: Some(name),
+            fields: fields_or_opaque(fields),
+            storage_class: String::new(),
+        },
+    }
+}
+
+/// Lower `union Name { members }`. `Name` may be anonymous.
+pub(crate) fn lower_union(ctx: &mut TypeCtx<'_>, idx: usize) -> Item {
+    let name = anon_or_named(ctx, idx, AnonKind::Union);
+    let members = lower_members(ctx, idx);
+    Item {
+        meta: ctx.meta(idx),
+        item: IrItem::Union {
+            name: Some(name),
+            members: fields_or_opaque(members),
+            storage_class: String::new(),
+        },
+    }
+}
+
+/// Which aggregate tag an anonymous-name counter belongs to.
+enum AnonKind {
+    Struct,
+    Union,
+    Enum,
+}
+
+/// Resolve the emitted name of an aggregate / enum tag. A present, non-empty
+/// `data` name wins; otherwise a deterministic `Anon{Kind}{N}` name is
+/// generated and an `I_ANON_TYPE_GENERATED` info diagnostic is recorded.
+fn anon_or_named(ctx: &mut TypeCtx<'_>, idx: usize, kind: AnonKind) -> String {
+    let declared = match ctx.node_data(idx) {
+        Some(NodeData::StructDef { name })
+        | Some(NodeData::UnionDef { name })
+        | Some(NodeData::EnumDef { name }) => name.clone(),
+        _ => None,
+    };
+    if let Some(name) = declared {
+        if !name.is_empty() {
+            return name;
+        }
+    }
+
+    let (prefix, counter) = match kind {
+        AnonKind::Struct => {
+            ctx.anon_struct += 1;
+            ("AnonStruct", ctx.anon_struct)
+        }
+        AnonKind::Union => {
+            ctx.anon_union += 1;
+            ("AnonUnion", ctx.anon_union)
+        }
+        AnonKind::Enum => {
+            ctx.anon_enum += 1;
+            ("AnonEnum", ctx.anon_enum)
+        }
+    };
+    let generated = format!("{prefix}{counter}");
+    let noun = match kind {
+        AnonKind::Struct => "struct",
+        AnonKind::Union => "union",
+        AnonKind::Enum => "enum",
+    };
+    ctx.push_diag(
+        Severity::Info,
+        I_ANON_TYPE_GENERATED,
+        format!("anonymous {noun} got generated name '{generated}'"),
+        idx,
+    );
+    generated
+}
+
+/// Collect the struct/union member fields. Each member is a
+/// `ParameterDeclaration` declarator child; its type is lowered through the
+/// shared type machinery.
+fn lower_members(ctx: &mut TypeCtx<'_>, idx: usize) -> Vec<StructField> {
+    let mut fields = Vec::new();
+    for child in ctx.child_indices(idx) {
+        if ctx.node_kind(child) != NodeKind::ParameterDeclaration {
+            continue;
+        }
+        let name = match ctx.node_data(child) {
+            Some(NodeData::ParameterDecl { name }) if !name.is_empty() => Some(name.clone()),
+            _ => None,
+        };
+        let ty = ctx.lower_declaration_type(child);
+        fields.push(StructField {
+            ty: Spanned {
+                meta: ctx.meta(child),
+                ty,
+            },
+            name,
+            bit_width: None,
+        });
+    }
+    fields
+}
+
+/// An empty `#[repr(C)]` aggregate gets the synthetic `_opaque: [u8; 0]` field
+/// so the emitter produces a fieldless-but-valid layout item.
+fn fields_or_opaque(fields: Vec<StructField>) -> Vec<StructField> {
+    if !fields.is_empty() {
+        return fields;
+    }
+    vec![StructField {
+        ty: Spanned {
+            meta: crate::mapping::ir::IrNodeMeta::new(
+                crate::error::Span::default(),
+                NodeKind::StructDeclaration,
+            ),
+            ty: IrType::Array(Box::new(IrType::UInt(IrUIntKind::UChar)), Some(0)),
+        },
+        name: Some("_opaque".to_string()),
+        bit_width: None,
+    }]
+}
+
+// ---------------------------------------------------------------------------
+// Enum
+// ---------------------------------------------------------------------------
+
+/// Lower `enum Name { enumerators }`.
+///
+/// Produces `IrItem::Enum` with an explicit `c_int`-backed underlying type so
+/// the emitter can render `pub type NAME = <int>;` + `pub const VARIANT: NAME = value;`.
+/// Implicit values are counted with a **local** `next` value (the C-correct
+/// `last_enum_value + 1`), reset for every `EnumDeclaration`.
+pub(crate) fn lower_enum(ctx: &mut TypeCtx<'_>, idx: usize) -> Item {
+    let name = anon_or_named(ctx, idx, AnonKind::Enum);
+
+    let declared: Vec<usize> = ctx
+        .child_indices(idx)
+        .into_iter()
+        .filter(|&c| ctx.node_kind(c) == NodeKind::Enumerator)
+        .collect();
+
+    let mut variants = Vec::new();
+    // `next` is the value an implicit enumerator receives; equivalently
+    // `last_enum_value + 1` seeded so the *first* implicit value is 0 (C rule).
+    let mut next: i64 = 0;
+
+    for child in declared {
+        let (name, explicit) = match ctx.node_data(child) {
+            Some(NodeData::Enumerator { name, value }) => (name.clone(), value.clone()),
+            _ => (String::new(), None),
+        };
+
+        let value = match explicit {
+            Some(text) => match parse_c_integer(&text) {
+                Some(v) => {
+                    next = v + 1;
+                    integer_expr(v.to_string(), ctx.meta(child))
+                }
+                None => {
+                    ctx.push_diag(
+                        Severity::Warning,
+                        W_UNSUPPORTED_CONSTRUCT,
+                        format!(
+                            "enumerator '{name}' has a non-constant value '{text}'; using implicit counting"
+                        ),
+                        child,
+                    );
+                    let implicit = next;
+                    next += 1;
+                    integer_expr(implicit.to_string(), ctx.meta(child))
+                }
+            },
+            None => {
+                let implicit = next;
+                next += 1;
+                integer_expr(implicit.to_string(), ctx.meta(child))
+            }
+        };
+
+        variants.push(EnumVariant { name, value: Some(value) });
+    }
+
+    Item {
+        meta: ctx.meta(idx),
+        item: IrItem::Enum {
+            name: Some(name),
+            underlying_type: Some(Spanned {
+                meta: ctx.meta(idx),
+                ty: IrType::Int(IrIntKind::Int),
+            }),
+            variants,
+            storage_class: String::new(),
+        },
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Variable
+// ---------------------------------------------------------------------------
+
+/// Lower a file-scope `VariableDeclaration`.
+///
+/// Storage-class routing follows the task hand-off:
+/// `static` → Rust `static`, `extern` → `extern "C"` block, otherwise a
+/// file-scope `static` global. A `storage_class == "const"` (which is not a
+/// real C storage class) yields `W_UNSUPPORTED_CONSTRUCT` and is then treated
+/// as having no storage class.
+pub(crate) fn lower_variable(ctx: &mut TypeCtx<'_>, idx: usize) -> Item {
+    let (mut name, mut storage_class) = match ctx.node_data(idx) {
+        Some(NodeData::VariableDecl { name, storage_class }) => (name.clone(), storage_class.clone()),
+        _ => (String::new(), String::new()),
+    };
+
+    if storage_class == "const" {
+        // `const` is a type qualifier, never a storage class (task hard rule).
+        ctx.push_diag(
+            Severity::Warning,
+            W_UNSUPPORTED_CONSTRUCT,
+            "unexpected storage_class = const; `const` is a type qualifier, not a storage class"
+                .to_string(),
+            idx,
+        );
+        storage_class = String::new();
+    }
+
+    let ty = ctx.lower_declaration_type(idx);
+    let init = lower_variable_init(ctx, idx);
+
+    if name.is_empty() {
+        name = format!("anon_var_{}", ctx.meta(idx).ast_span.start);
+    }
+
+    Item {
+        meta: ctx.meta(idx),
+        item: IrItem::Variable {
+            name,
+            ty: Spanned {
+                meta: ctx.meta(idx),
+                ty,
+            },
+            init,
+            storage_class,
+        },
+    }
+}
+
+/// Extract a constant initialiser expression. Only integer-literal initialisers
+/// are lowered in this task; anything else (calls, designated lists, complex
+/// expressions) is dropped so the emitter renders a safe default.
+fn lower_variable_init(ctx: &mut TypeCtx<'_>, idx: usize) -> Option<Expr> {
+    for child in ctx.child_indices(idx) {
+        if ctx.node_kind(child) == NodeKind::IntegerLiteral {
+            if let Some(NodeData::IntegerLiteral { value, suffix }) = ctx.node_data(child) {
+                return Some(Expr {
+                    meta: ctx.meta(child),
+                    expr: IrExpr::IntegerLiteral {
+                        value: value.clone(),
+                        suffix: suffix.clone(),
+                    },
+                });
+            }
+        }
+    }
+    None
+}
+
+// ---------------------------------------------------------------------------
+// Small shared helpers
+// ---------------------------------------------------------------------------
+
+fn integer_expr(value: String, meta: crate::mapping::ir::IrNodeMeta) -> Expr {
+    Expr {
+        meta,
+        expr: IrExpr::IntegerLiteral { value, suffix: None },
+    }
+}
+
+/// Parse a C integer literal into an `i64`. Supports decimal, `0x` / `0b` /
+/// `0o` / legacy `0`-octal, leading `+`/`-`, and strips C integer suffixes
+/// (`u`, `l`, `ul`, `ll`, `ull`). Returns `None` for non-numeric expressions.
+fn parse_c_integer(text: &str) -> Option<i64> {
+    let t = text.trim();
+    let (neg, t) = if let Some(rest) = t.strip_prefix('-') {
+        (true, rest.trim_start())
+    } else if let Some(rest) = t.strip_prefix('+') {
+        (false, rest.trim_start())
+    } else {
+        (false, t)
+    };
+
+    let lower = t.to_ascii_lowercase();
+    let (digits, radix) = if let Some(hex) = lower.strip_prefix("0x") {
+        (hex, 16)
+    } else if let Some(bin) = lower.strip_prefix("0b") {
+        (bin, 2)
+    } else if let Some(oct) = lower.strip_prefix("0o") {
+        (oct, 8)
+    } else if lower.len() > 1 && lower.starts_with('0') {
+        (&lower[1..], 8)
+    } else {
+        (lower.as_str(), 10)
+    };
+
+    let cleaned: String = digits
+        .chars()
+        .filter(|c| !matches!(c, 'u' | 'U' | 'l' | 'L'))
+        .collect();
+    if cleaned.is_empty() {
+        return None;
+    }
+    let value = i64::from_str_radix(&cleaned, radix).ok()?;
+    Some(if neg { -value } else { value })
+}

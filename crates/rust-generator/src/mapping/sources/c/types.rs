@@ -50,11 +50,16 @@ pub const MAX_TYPEDEF_DEPTH: usize = 64;
 pub(crate) struct TypeCtx<'a> {
     ast: &'a ParsedAst,
     #[allow(dead_code)]
-    config: &'a GeneratorConfig,
-    diagnostics: &'a mut Vec<Diagnostic>,
+    pub(crate) config: &'a GeneratorConfig,
+    pub(crate) diagnostics: &'a mut Vec<Diagnostic>,
     /// Typedef name → fully-resolved aliased type (inserted in declaration
     /// order, so chains resolve forward).
     pub typedefs: BTreeMap<String, IrType>,
+    /// Deterministic per-`lower()`-run counters used to name anonymous
+    /// `struct` / `union` / `enum` tags (`AnonStruct1`, `AnonUnion1`, …).
+    pub anon_struct: u32,
+    pub anon_union: u32,
+    pub anon_enum: u32,
 }
 
 impl<'a> TypeCtx<'a> {
@@ -68,6 +73,9 @@ impl<'a> TypeCtx<'a> {
             config,
             diagnostics,
             typedefs: BTreeMap::new(),
+            anon_struct: 0,
+            anon_union: 0,
+            anon_enum: 0,
         }
     }
 
@@ -83,15 +91,15 @@ impl<'a> TypeCtx<'a> {
             .collect()
     }
 
-    fn node_kind(&self, idx: usize) -> NodeKind {
+    pub(crate) fn node_kind(&self, idx: usize) -> NodeKind {
         self.ast.kind_data[idx].0.clone()
     }
 
-    fn node_data(&self, idx: usize) -> Option<&NodeData> {
+    pub(crate) fn node_data(&self, idx: usize) -> Option<&NodeData> {
         self.ast.kind_data[idx].1.as_ref()
     }
 
-    fn node_span(&self, idx: usize) -> Span {
+    pub(crate) fn node_span(&self, idx: usize) -> Span {
         self.ast.node.nodes[idx]
             .span
             .map(|s| Span {
@@ -113,7 +121,7 @@ impl<'a> TypeCtx<'a> {
         }
     }
 
-    fn push_diag(&mut self, severity: Severity, code: &str, message: String, idx: usize) {
+    pub(crate) fn push_diag(&mut self, severity: Severity, code: &str, message: String, idx: usize) {
         self.diagnostics.push(Diagnostic {
             severity,
             code: code.to_string(),

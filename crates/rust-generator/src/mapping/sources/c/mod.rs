@@ -1,12 +1,14 @@
 //! C-language lowering branch.
 //!
-//! Implemented so far (task 4.1): type lowering (`types.rs` — `TypeSpecifier`,
-//! `PointerType`, `ArrayType`, `FunctionType`, typedef chains) and
-//! `TypedefDeclaration` items. Every other top-level kind (functions,
-//! variables, aggregates, preprocessor) is wired in later lowering tasks and
-//! is skipped here, so the pipeline keeps producing a valid — possibly empty —
-//! `IrModule` for them.
+//! Implemented so far: type lowering (`types.rs` — `TypeSpecifier`,
+//! `PointerType`, `ArrayType`, `FunctionType`, typedef chains),
+//! `TypedefDeclaration` items, and aggregate / variable declarations
+//! (`items.rs` — `StructDeclaration`, `UnionDeclaration`, `EnumDeclaration`,
+//! `VariableDeclaration`). Function and preprocessor items are wired in later
+//! lowering tasks and are skipped here, so the pipeline keeps producing a
+//! valid — possibly empty — `IrModule` for them.
 
+mod items;
 mod types;
 
 use crate::ast::{NodeData, NodeId, NodeKind};
@@ -17,6 +19,8 @@ use crate::mapping::ir::{IrItem, IrModule, Item, Spanned};
 use crate::mapping::sources::{LoweringError, SourceLowering};
 
 use types::TypeCtx;
+
+use items::{lower_enum, lower_struct, lower_union, lower_variable};
 
 /// C lowering implementation.
 #[derive(Debug, Clone, Copy, Default)]
@@ -48,28 +52,35 @@ impl SourceLowering for CLowering {
             let (kind, data) = ast.kind_data[idx].clone();
             module.nodes.push((kind.clone(), data.clone())); // raw scratch space
 
-            // FunctionDefinition / VariableDeclaration / Struct/Union/Enum
-            // / Preprocessor*: lowered in tasks 4.2+ — skipped for now.
-            if kind == NodeKind::TypedefDeclaration {
-                let name = match data {
-                    Some(NodeData::TypedefDecl { name }) => name,
-                    _ => String::new(),
-                };
-                let meta = ctx.meta(idx);
-                let aliased_ty = ctx.lower_declaration_type(idx);
-                // Register the resolved alias so later typedef chains
-                // (`typedef A B; typedef B C;`) expand recursively.
-                ctx.typedefs.insert(name.clone(), aliased_ty.clone());
-                module.items.push(Item {
-                    meta,
-                    item: IrItem::Typedef {
-                        name,
-                        aliased: Spanned {
-                            meta: ctx.meta(idx),
-                            ty: aliased_ty,
+            // FunctionDefinition / Preprocessor*: lowered in later tasks —
+            // skipped here so the pipeline still yields a valid module.
+            match kind {
+                NodeKind::TypedefDeclaration => {
+                    let name = match data {
+                        Some(NodeData::TypedefDecl { name }) => name,
+                        _ => String::new(),
+                    };
+                    let meta = ctx.meta(idx);
+                    let aliased_ty = ctx.lower_declaration_type(idx);
+                    // Register the resolved alias so later typedef chains
+                    // (`typedef A B; typedef B C;`) expand recursively.
+                    ctx.typedefs.insert(name.clone(), aliased_ty.clone());
+                    module.items.push(Item {
+                        meta,
+                        item: IrItem::Typedef {
+                            name,
+                            aliased: Spanned {
+                                meta: ctx.meta(idx),
+                                ty: aliased_ty,
+                            },
                         },
-                    },
-                });
+                    });
+                }
+                NodeKind::StructDeclaration => module.items.push(lower_struct(&mut ctx, idx)),
+                NodeKind::UnionDeclaration => module.items.push(lower_union(&mut ctx, idx)),
+                NodeKind::EnumDeclaration => module.items.push(lower_enum(&mut ctx, idx)),
+                NodeKind::VariableDeclaration => module.items.push(lower_variable(&mut ctx, idx)),
+                _ => {}
             }
         }
 
