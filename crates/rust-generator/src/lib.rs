@@ -71,6 +71,9 @@ pub use input::parse_and_validate;
 // Mapping: source-language lowering traits, registry, and IR module.
 pub mod mapping;
 
+// Emitter: walks the lowered IR and streams Rust source (see §emitter/mod.rs).
+pub mod emitter;
+
 // ---------------------------------------------------------------------------
 // GenerateInput — the input to `generate`/`generate_to_writer`
 // ---------------------------------------------------------------------------
@@ -304,44 +307,111 @@ impl GeneratorPlugin for RustGenerator {
     }
 
     fn generate(&self, input: GenerateInput<'_>) -> Result<GenerateResult, GenerateError> {
+        match self.lower_to_ir(&input) {
+            LowerOutcome::Fatal(err) => Err(err),
+            LowerOutcome::Early(result) => Ok(result),
+            LowerOutcome::Lowered {
+                parsed,
+                ir,
+                diagnostics,
+            } => {
+                let mut sink: Vec<u8> = Vec::new();
+                crate::emitter::emit_module(&ir, &input.config, &mut sink)
+                    .map_err(|e| GenerateError::Internal(format!("emitter I/O error: {e}")))?;
+                let code = String::from_utf8_lossy(&sink).into_owned();
+                Ok(Self::build_result_with_parsed(&parsed, &code, &diagnostics))
+            }
+        }
+    }
+
+    fn generate_to_writer(
+        &self,
+        input: GenerateInput<'_>,
+        writer: &mut dyn std::io::Write,
+    ) -> Result<GenerateResult, GenerateError> {
+        match self.lower_to_ir(&input) {
+            LowerOutcome::Fatal(err) => Err(err),
+            LowerOutcome::Early(result) => Ok(result),
+            LowerOutcome::Lowered {
+                parsed,
+                ir,
+                diagnostics,
+            } => {
+                crate::emitter::emit_module(&ir, &input.config, writer)
+                    .map_err(|e| GenerateError::Internal(format!("emitter I/O error: {e}")))?;
+                // Streaming variant: the generated code lives in `writer`, so the
+                // returned `code` is empty but diagnostics/metadata are filled.
+                Ok(Self::build_result_with_parsed(&parsed, "", &diagnostics))
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// RustGenerator — helper methods
+// ---------------------------------------------------------------------------
+
+/// Outcome of the shared parse → validate → lower pipeline (stages 1–6).
+///
+/// - `Fatal`  — a fatal `GenerateError` (bad version / language / internal).
+/// - `Early`  — a fully-built `GenerateResult` produced by diagnostics-only
+///   stages (deserialization / schema failures); no IR exists, so nothing is
+///   emitted and `code` stays empty.
+/// - `Lowered` — the parsed AST, its `IrModule`, and accumulated diagnostics;
+///   the caller runs the emitter over the IR.
+enum LowerOutcome {
+    Fatal(GenerateError),
+    Early(GenerateResult),
+    Lowered {
+        parsed: crate::input::ParsedAst,
+        ir: crate::mapping::ir::IrModule,
+        diagnostics: Vec<Diagnostic>,
+    },
+}
+
+impl RustGenerator {
+    /// Run stages 1–6: extract raw info, validate version/language, schema
+    /// validate, select the lowering branch, and produce an `IrModule`.
+    ///
+    /// Shared by `generate` and `generate_to_writer`; the emitter stage is left
+    /// to the callers so one can stream to a `writer` and the other to a `String`.
+    fn lower_to_ir(&self, input: &GenerateInput<'_>) -> LowerOutcome {
         // ---- Stage 1: Extract RawAstInfo from raw JSON ----
         let raw_info = match Self::extract_raw_ast_info(input.ast_json) {
             Ok(info) => info,
             Err(GenerateError::Deserialization(msg)) => {
-                let mut diagnostics: Vec<Diagnostic> = Vec::new();
-                diagnostics.push(Diagnostic {
+                let diagnostics = vec![Diagnostic {
                     severity: crate::error::Severity::Error,
                     code: diagnostics::E_DESERIALIZATION.to_string(),
                     message: msg,
                     span: None,
                     node_kind: None,
                     hint: Some("Verify the AST JSON is well-formed".into()),
-                });
-                return Ok(Self::build_result(input, &diagnostics, false));
+                }];
+                return LowerOutcome::Early(Self::build_result(Self::borrow(input), &diagnostics, false));
             }
             Err(GenerateError::SchemaValidation(msg)) => {
-                let mut diagnostics: Vec<Diagnostic> = Vec::new();
-                diagnostics.push(Diagnostic {
+                let diagnostics = vec![Diagnostic {
                     severity: crate::error::Severity::Error,
                     code: diagnostics::E_SCHEMA_VALIDATION.to_string(),
                     message: msg,
                     span: None,
                     node_kind: None,
                     hint: Some("Check AST JSON against ast-schema.json v1.0".into()),
-                });
-                return Ok(Self::build_result(input, &diagnostics, false));
+                }];
+                return LowerOutcome::Early(Self::build_result(Self::borrow(input), &diagnostics, false));
             }
-            Err(e) => return Err(e),
+            Err(e) => return LowerOutcome::Fatal(e),
         };
 
         // ---- Stage 2: Validate RawAstInfo non-empty ----
         if raw_info.version.is_none() || raw_info.version.as_ref().map_or(true, |v| v.is_empty()) {
-            return Err(GenerateError::SchemaValidation(
+            return LowerOutcome::Fatal(GenerateError::SchemaValidation(
                 "AST 'version' is missing or empty".to_string(),
             ));
         }
         if raw_info.language.is_none() || raw_info.language.as_ref().map_or(true, |l| l.is_empty()) {
-            return Err(GenerateError::SchemaValidation(
+            return LowerOutcome::Fatal(GenerateError::SchemaValidation(
                 "AST 'language' is missing or empty".to_string(),
             ));
         }
@@ -350,7 +420,7 @@ impl GeneratorPlugin for RustGenerator {
         // ---- Stage 3: Language ∈ supported_sources() ----
         let supported = self.supported_sources();
         if !supported.iter().any(|s| s.language == language) {
-            return Err(GenerateError::UnsupportedLanguage {
+            return LowerOutcome::Fatal(GenerateError::UnsupportedLanguage {
                 found: language,
                 supported: supported.to_vec(),
             });
@@ -382,7 +452,7 @@ impl GeneratorPlugin for RustGenerator {
             }
         }
         if !in_range {
-            return Err(GenerateError::UnsupportedAstVersion {
+            return LowerOutcome::Fatal(GenerateError::UnsupportedAstVersion {
                 found: version,
                 supported: supported.to_vec(),
             });
@@ -400,7 +470,7 @@ impl GeneratorPlugin for RustGenerator {
                     node_kind: None,
                     hint: Some("Check AST JSON against ast-schema.json v1.0".into()),
                 });
-                return Ok(Self::build_result(input, &diagnostics, false));
+                return LowerOutcome::Early(Self::build_result(Self::borrow(input), &diagnostics, false));
             }
             Err(GenerateError::Deserialization(msg)) => {
                 diagnostics.push(Diagnostic {
@@ -411,15 +481,9 @@ impl GeneratorPlugin for RustGenerator {
                     node_kind: None,
                     hint: Some("Verify the AST JSON is well-formed".into()),
                 });
-                return Ok(Self::build_result(input, &diagnostics, false));
+                return LowerOutcome::Early(Self::build_result(Self::borrow(input), &diagnostics, false));
             }
             Err(GenerateError::AstErrorsFailed(msg)) => {
-                let error_count = msg
-                    .split(' ')
-                    .next()
-                    .and_then(|s| s.parse::<usize>().ok())
-                    .unwrap_or(0);
-                let _ = error_count;
                 diagnostics.push(Diagnostic {
                     severity: crate::error::Severity::Error,
                     code: diagnostics::E_AST_ERRORS_FAILED.to_string(),
@@ -428,55 +492,44 @@ impl GeneratorPlugin for RustGenerator {
                     node_kind: None,
                     hint: Some("Set ast_errors_fail_on_error = false to continue generation".into()),
                 });
-                return Ok(Self::build_result(input, &diagnostics, false));
+                return LowerOutcome::Early(Self::build_result(Self::borrow(input), &diagnostics, false));
             }
-            Err(GenerateError::Internal(e)) => return Err(GenerateError::Internal(e)),
-            Err(e) => return Err(e),
+            Err(GenerateError::Internal(e)) => return LowerOutcome::Fatal(GenerateError::Internal(e)),
+            Err(e) => return LowerOutcome::Fatal(e),
         };
 
         // ---- Stage 6: Select lowering branch and run it ----
-        let lowering = crate::mapping::sources::select_lowering(&parsed.info.language)
-            .ok_or_else(|| {
-                GenerateError::UnsupportedLanguage {
+        let lowering = match crate::mapping::sources::select_lowering(&parsed.info.language) {
+            Some(l) => l,
+            None => {
+                return LowerOutcome::Fatal(GenerateError::UnsupportedLanguage {
                     found: parsed.info.language.clone(),
                     supported: self.supported_sources().to_vec(),
-                }
-            })?;
-
-        let ir_module = lowering.lower(&parsed, &input.config, &mut diagnostics)
-            .map_err(|e| GenerateError::Internal(e.to_string()))?;
-
-        // ---- Stage 7: Build result ----
-        Ok(Self::build_result_with_parsed(input, &parsed, &ir_module, &diagnostics))
-    }
-
-    fn generate_to_writer(
-        &self,
-        input: GenerateInput<'_>,
-        _writer: &mut dyn std::io::Write,
-    ) -> Result<GenerateResult, GenerateError> {
-        // Same pipeline as `generate()` but the emitter writes directly
-        // to `writer` instead of accumulating into a String.
-        // `GenerateResult.code` will be empty.
-        // TODO: Implement on the next stage.
-        let generator = create_generator(input.config.clone());
-        let input = GenerateInput {
-            ast_json: input.ast_json,
-            config: input.config,
+                })
+            }
         };
-        let result = generator.generate(input)?;
-        Ok(GenerateResult {
-            code: String::new(),
-            ..result
-        })
+
+        let ir_module = match lowering.lower(&parsed, &input.config, &mut diagnostics) {
+            Ok(m) => m,
+            Err(e) => return LowerOutcome::Fatal(GenerateError::Internal(e.to_string())),
+        };
+
+        LowerOutcome::Lowered {
+            parsed,
+            ir: ir_module,
+            diagnostics,
+        }
     }
-}
 
-// ---------------------------------------------------------------------------
-// RustGenerator — helper methods
-// ---------------------------------------------------------------------------
+    /// Re-borrow a `GenerateInput` (its `ast_json` is `Copy`; config is cloned)
+    /// so the pipeline can hand an owned input to `build_result`.
+    fn borrow<'a>(input: &GenerateInput<'a>) -> GenerateInput<'a> {
+        GenerateInput {
+            ast_json: input.ast_json,
+            config: input.config.clone(),
+        }
+    }
 
-impl RustGenerator {
     /// Extract raw AST metadata (version, language) from the JSON string.
     ///
     /// Does NOT require valid JSON (uses lightweight parsing).
@@ -594,11 +647,10 @@ impl RustGenerator {
         }
     }
 
-    /// Build `GenerateResult` from input + parsed AST + IR module + diagnostics.
+    /// Build `GenerateResult` from a lowered AST + emitted code + diagnostics.
     fn build_result_with_parsed(
-        _input: GenerateInput<'_>,
         parsed: &crate::input::ParsedAst,
-        _ir_module: &crate::mapping::sources::IrModule,
+        code: &str,
         diagnostics: &[Diagnostic],
     ) -> GenerateResult {
         let partial = diagnostics
@@ -625,7 +677,7 @@ impl RustGenerator {
 
         GenerateResult {
             status,
-            code: String::new(),
+            code: code.to_string(),
             diagnostics: diagnostics.to_vec(),
             metadata,
         }

@@ -53,5 +53,16 @@ pub use types::Spanned;
 #[derive(Debug, Clone, Default)]
 pub struct IrModule {
     /// All AST nodes, each annotated with (NodeKind, Option<NodeData>).
+    ///
+    /// Raw lowering scratch space: the source-language lowering branch fills
+    /// this while walking the parsed AST. The emitter never reads it.
     pub nodes: Vec<(crate::ast::NodeKind, Option<crate::ast::NodeData>)>,
+
+    /// Typed, language-agnostic items produced by lowering.
+    ///
+    /// This is the container the emitter walks: a flat list of `Item`s
+    /// (functions, structs, unions, enums, typedefs, variables), each of
+    /// which carries its own statements and expressions. The emitter matches
+    /// on these IR variants only — never on `NodeKind`.
+    pub items: Vec<Item>,
 }
