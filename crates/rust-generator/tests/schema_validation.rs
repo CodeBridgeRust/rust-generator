@@ -9,11 +9,11 @@
 //! - Node index construction and resolution
 //! - Edge cases (empty nodes, nulls, etc.)
 
-use rust_generator::ast::{Node, NodeData, NodeKind, NodeId};
+use rust_generator::ast::{Node, NodeData, NodeId, NodeKind};
 use rust_generator::error::{AstInfo, GenerateError, ValidationError};
 use rust_generator::input::{
-    parse_and_validate, build_node_index, resolve_child, RawAstInfo,
-    validate_spans, validate_child_indices, validate_error_indices, validate_kind_data,
+    build_node_index, parse_and_validate, resolve_child, validate_child_indices,
+    validate_error_indices, validate_kind_data, validate_spans, RawAstInfo,
 };
 use std::collections::HashMap;
 
@@ -105,12 +105,13 @@ fn valid_ast_version_and_language() {
 fn missing_version_fails() {
     let json = r#"{"language":"c","source_length":0,"root":0,"nodes":[],"errors":[]}"#;
     let result = parse_and_validate(json);
-    assert!(
-        result.is_err(),
-        "Missing version should fail"
-    );
+    assert!(result.is_err(), "Missing version should fail");
     if let Err(GenerateError::SchemaValidation(msg)) = result {
-        assert!(msg.contains("version"), "Error should mention version: {}", msg);
+        assert!(
+            msg.contains("version"),
+            "Error should mention version: {}",
+            msg
+        );
     } else {
         panic!("Expected SchemaValidation error");
     }
@@ -120,12 +121,13 @@ fn missing_version_fails() {
 fn empty_version_fails() {
     let json = r#"{"version":"","language":"c","source_length":0,"root":0,"nodes":[],"errors":[]}"#;
     let result = parse_and_validate(json);
-    assert!(
-        result.is_err(),
-        "Empty version should fail"
-    );
+    assert!(result.is_err(), "Empty version should fail");
     if let Err(GenerateError::SchemaValidation(msg)) = result {
-        assert!(msg.contains("version"), "Error should mention version: {}", msg);
+        assert!(
+            msg.contains("version"),
+            "Error should mention version: {}",
+            msg
+        );
     } else {
         panic!("Expected SchemaValidation error");
     }
@@ -135,12 +137,13 @@ fn empty_version_fails() {
 fn missing_language_fails() {
     let json = r#"{"version":"1.0","source_length":0,"root":0,"nodes":[],"errors":[]}"#;
     let result = parse_and_validate(json);
-    assert!(
-        result.is_err(),
-        "Missing language should fail"
-    );
+    assert!(result.is_err(), "Missing language should fail");
     if let Err(GenerateError::SchemaValidation(msg)) = result {
-        assert!(msg.contains("language"), "Error should mention language: {}", msg);
+        assert!(
+            msg.contains("language"),
+            "Error should mention language: {}",
+            msg
+        );
     } else {
         panic!("Expected SchemaValidation error");
     }
@@ -148,14 +151,16 @@ fn missing_language_fails() {
 
 #[test]
 fn empty_language_fails() {
-    let json = r#"{"version":"1.0","language":"","source_length":0,"root":0,"nodes":[],"errors":[]}"#;
+    let json =
+        r#"{"version":"1.0","language":"","source_length":0,"root":0,"nodes":[],"errors":[]}"#;
     let result = parse_and_validate(json);
-    assert!(
-        result.is_err(),
-        "Empty language should fail"
-    );
+    assert!(result.is_err(), "Empty language should fail");
     if let Err(GenerateError::SchemaValidation(msg)) = result {
-        assert!(msg.contains("language"), "Error should mention language: {}", msg);
+        assert!(
+            msg.contains("language"),
+            "Error should mention language: {}",
+            msg
+        );
     } else {
         panic!("Expected SchemaValidation error");
     }
@@ -175,15 +180,13 @@ fn invalid_json_fails() {
 fn missing_source_length_fails() {
     let json = r#"{"version":"1.0","language":"c","root":0,"nodes":[],"errors":[]}"#;
     let result = parse_and_validate(json);
-    assert!(
-        result.is_err(),
-        "Missing source_length should fail"
-    );
+    assert!(result.is_err(), "Missing source_length should fail");
 }
 
 #[test]
 fn wrong_version_fails() {
-    let json = r#"{"version":"2.0","language":"c","source_length":0,"root":0,"nodes":[],"errors":[]}"#;
+    let json =
+        r#"{"version":"2.0","language":"c","source_length":0,"root":0,"nodes":[],"errors":[]}"#;
     let result = parse_and_validate(json);
     assert!(
         result.is_err(),
@@ -193,7 +196,8 @@ fn wrong_version_fails() {
 
 #[test]
 fn wrong_language_fails() {
-    let json = r#"{"version":"1.0","language":"cpp","source_length":0,"root":0,"nodes":[],"errors":[]}"#;
+    let json =
+        r#"{"version":"1.0","language":"cpp","source_length":0,"root":0,"nodes":[],"errors":[]}"#;
     let result = parse_and_validate(json);
     assert!(
         result.is_err(),
@@ -203,7 +207,8 @@ fn wrong_language_fails() {
 
 #[test]
 fn nodes_array_empty_fails() {
-    let json = r#"{"version":"1.0","language":"c","source_length":0,"root":0,"nodes":[],"errors":[]}"#;
+    let json =
+        r#"{"version":"1.0","language":"c","source_length":0,"root":0,"nodes":[],"errors":[]}"#;
     let result = parse_and_validate(json);
     assert!(
         result.is_err(),
@@ -244,28 +249,39 @@ fn valid_ast_with_multiple_nodes() {
 #[test]
 fn span_start_equals_end_ok() {
     let json = make_ast(
-        "1.0", "c", 100, 0,
+        "1.0",
+        "c",
+        100,
+        0,
         &[make_node("TranslationUnit", 0, 100, &[], None)],
         &[],
     );
     let result = parse_and_validate(&json);
-    assert!(result.is_ok(), "span.start == span.end should be OK: {:?}", result.err());
+    assert!(
+        result.is_ok(),
+        "span.start == span.end should be OK: {:?}",
+        result.err()
+    );
 }
 
 #[test]
 fn span_start_greater_than_end_fails() {
     let json = make_ast(
-        "1.0", "c", 100, 0,
+        "1.0",
+        "c",
+        100,
+        0,
         &[make_node("TranslationUnit", 50, 10, &[], None)], // start > end
         &[],
     );
     let result = parse_and_validate(&json);
-    assert!(
-        result.is_err(),
-        "span.start > span.end should fail"
-    );
+    assert!(result.is_err(), "span.start > span.end should fail");
     if let Err(GenerateError::SchemaValidation(msg)) = result {
-        assert!(msg.contains("span.start"), "Error should mention span.start: {}", msg);
+        assert!(
+            msg.contains("span.start"),
+            "Error should mention span.start: {}",
+            msg
+        );
     } else {
         panic!("Expected SchemaValidation error");
     }
@@ -274,15 +290,15 @@ fn span_start_greater_than_end_fails() {
 #[test]
 fn span_end_exceeds_source_length_fails() {
     let json = make_ast(
-        "1.0", "c", 100, 0,
+        "1.0",
+        "c",
+        100,
+        0,
         &[make_node("TranslationUnit", 0, 150, &[], None)], // end > source_length
         &[],
     );
     let result = parse_and_validate(&json);
-    assert!(
-        result.is_err(),
-        "span.end > source_length should fail"
-    );
+    assert!(result.is_err(), "span.end > source_length should fail");
     if let Err(GenerateError::SchemaValidation(msg)) = result {
         assert!(
             msg.contains("span.end") || msg.contains("source_length"),
@@ -299,31 +315,42 @@ fn span_end_exceeds_source_length_fails() {
 #[test]
 fn valid_child_indices_ok() {
     let json = make_ast(
-        "1.0", "c", 1000, 0,
+        "1.0",
+        "c",
+        1000,
+        0,
         &[
             make_node("TranslationUnit", 0, 100, &[1], None),
-            make_node("FunctionDefinition", 10, 90, &[], Some(
-                r#"{"type":"FunctionDef","name":"f","storage_class":""}"#,
-            )),
+            make_node(
+                "FunctionDefinition",
+                10,
+                90,
+                &[],
+                Some(r#"{"type":"FunctionDef","name":"f","storage_class":""}"#),
+            ),
         ],
         &[],
     );
     let result = parse_and_validate(&json);
-    assert!(result.is_ok(), "Valid child indices should pass: {:?}", result.err());
+    assert!(
+        result.is_ok(),
+        "Valid child indices should pass: {:?}",
+        result.err()
+    );
 }
 
 #[test]
 fn child_index_out_of_bounds_fails() {
     let json = make_ast(
-        "1.0", "c", 1000, 0,
+        "1.0",
+        "c",
+        1000,
+        0,
         &[make_node("TranslationUnit", 0, 100, &[5], None)], // only 1 node
         &[],
     );
     let result = parse_and_validate(&json);
-    assert!(
-        result.is_err(),
-        "Child index >= node count should fail"
-    );
+    assert!(result.is_err(), "Child index >= node count should fail");
     if let Err(GenerateError::SchemaValidation(msg)) = result {
         assert!(
             msg.contains("child") || msg.contains("index"),
@@ -350,7 +377,11 @@ fn valid_error_index_ok() {
         ]
     }"#;
     let result = parse_and_validate(json);
-    assert!(result.is_ok(), "Valid error index should pass: {:?}", result.err());
+    assert!(
+        result.is_ok(),
+        "Valid error index should pass: {:?}",
+        result.err()
+    );
 }
 
 #[test]
@@ -367,10 +398,7 @@ fn error_index_out_of_bounds_fails() {
         ]
     }"#;
     let result = parse_and_validate(json);
-    assert!(
-        result.is_err(),
-        "error_index >= errors.len() should fail"
-    );
+    assert!(result.is_err(), "error_index >= errors.len() should fail");
     if let Err(GenerateError::SchemaValidation(msg)) = result {
         assert!(
             msg.contains("error_index") || msg.contains("error"),
@@ -389,35 +417,35 @@ fn error_index_out_of_bounds_fails() {
 #[test]
 fn structural_kind_with_non_null_data_fails() {
     let json = make_ast(
-        "1.0", "c", 1000, 0,
+        "1.0",
+        "c",
+        1000,
+        0,
         &[make_node(
-            "CompoundStatement", 0, 100, &[],
+            "CompoundStatement",
+            0,
+            100,
+            &[],
             Some(r#"{"type":"CompoundStatement"}"#),
         )],
         &[],
     );
     let result = parse_and_validate(&json);
-    assert!(
-        result.is_err(),
-        "Structural kind with data should fail"
-    );
+    assert!(result.is_err(), "Structural kind with data should fail");
 }
 
 #[test]
 fn data_kind_missing_data_fails() {
     let json = make_ast(
-        "1.0", "c", 1000, 0,
-        &[make_node(
-            "Identifier", 0, 10, &[],
-            None,
-        )],
+        "1.0",
+        "c",
+        1000,
+        0,
+        &[make_node("Identifier", 0, 10, &[], None)],
         &[],
     );
     let result = parse_and_validate(&json);
-    assert!(
-        result.is_err(),
-        "Data kind without data should fail"
-    );
+    assert!(result.is_err(), "Data kind without data should fail");
 }
 
 #[test]
@@ -432,7 +460,11 @@ fn valid_kind_data_pairs() {
         "errors":[]
     }"#;
     let result = parse_and_validate(json);
-    assert!(result.is_ok(), "Valid kind/data pairs should pass: {:?}", result.err());
+    assert!(
+        result.is_ok(),
+        "Valid kind/data pairs should pass: {:?}",
+        result.err()
+    );
 }
 
 // ===========================================================================
@@ -470,7 +502,10 @@ fn ast_info_has_correct_counts() {
 #[test]
 fn ast_info_source_length_matches() {
     let json = make_ast(
-        "1.0", "c", 9999, 0,
+        "1.0",
+        "c",
+        9999,
+        0,
         &[make_node("TranslationUnit", 0, 100, &[], None)],
         &[],
     );
@@ -511,7 +546,11 @@ fn resolve_child_ok() {
     index.insert(NodeId(2), 2);
 
     let result = resolve_child(&index, 0, 1);
-    assert!(result.is_ok(), "resolve_child(1) should succeed: {:?}", result);
+    assert!(
+        result.is_ok(),
+        "resolve_child(1) should succeed: {:?}",
+        result
+    );
     assert_eq!(result.unwrap(), 1);
 }
 
@@ -521,7 +560,10 @@ fn resolve_child_not_found_fails() {
     index.insert(NodeId(0), 0);
     // NodeId(5) not in the index
     let result = resolve_child(&index, 0, 5);
-    assert!(result.is_err(), "resolve_child for missing node should fail");
+    assert!(
+        result.is_err(),
+        "resolve_child for missing node should fail"
+    );
     if let Err(ValidationError::ChildIndexOutOfRange { node_index, child }) = result {
         assert_eq!(node_index, 0);
         assert_eq!(child, 5);
@@ -554,7 +596,11 @@ fn validate_spans_all_valid() {
         },
     ];
     let result = validate_spans(&nodes, 1000);
-    assert!(result.is_ok(), "All valid spans should pass: {:?}", result.err());
+    assert!(
+        result.is_ok(),
+        "All valid spans should pass: {:?}",
+        result.err()
+    );
 }
 
 #[test]
@@ -577,7 +623,11 @@ fn validate_child_indices_all_valid() {
         },
     ];
     let result = validate_child_indices(&nodes);
-    assert!(result.is_ok(), "All valid child indices should pass: {:?}", result.err());
+    assert!(
+        result.is_ok(),
+        "All valid child indices should pass: {:?}",
+        result.err()
+    );
 }
 
 #[test]
@@ -600,7 +650,11 @@ fn validate_error_indices_all_valid() {
         },
     ];
     let result = validate_error_indices(&nodes, 1);
-    assert!(result.is_ok(), "All valid error indices should pass: {:?}", result.err());
+    assert!(
+        result.is_ok(),
+        "All valid error indices should pass: {:?}",
+        result.err()
+    );
 }
 
 // ===========================================================================
@@ -618,13 +672,20 @@ fn node_with_null_span() {
         "errors":[]
     }"#;
     let result = parse_and_validate(json);
-    assert!(result.is_ok(), "Node with null span should pass: {:?}", result.err());
+    assert!(
+        result.is_ok(),
+        "Node with null span should pass: {:?}",
+        result.err()
+    );
 }
 
 #[test]
 fn node_with_null_data_for_structural_kind() {
     let json = make_ast(
-        "1.0", "c", 1000, 0,
+        "1.0",
+        "c",
+        1000,
+        0,
         &[make_node("ExpressionStatement", 10, 20, &[], None)],
         &[],
     );
@@ -647,7 +708,11 @@ fn preprocessor_directive_parses() {
         "errors":[]
     }"#;
     let result = parse_and_validate(json);
-    assert!(result.is_ok(), "Preprocessor include should parse: {:?}", result.err());
+    assert!(
+        result.is_ok(),
+        "Preprocessor include should parse: {:?}",
+        result.err()
+    );
 }
 
 #[test]
@@ -661,7 +726,11 @@ fn call_expr_with_is_macro_true() {
         "errors":[]
     }"#;
     let result = parse_and_validate(json);
-    assert!(result.is_ok(), "CallExpr with is_macro=true should parse: {:?}", result.err());
+    assert!(
+        result.is_ok(),
+        "CallExpr with is_macro=true should parse: {:?}",
+        result.err()
+    );
 }
 
 #[test]
@@ -675,7 +744,11 @@ fn sizeof_expr_variadic() {
         "errors":[]
     }"#;
     let result = parse_and_validate(json);
-    assert!(result.is_ok(), "SizeofExpr with is_variadic should parse: {:?}", result.err());
+    assert!(
+        result.is_ok(),
+        "SizeofExpr with is_variadic should parse: {:?}",
+        result.err()
+    );
 }
 
 #[test]
@@ -691,5 +764,9 @@ fn error_node_with_null_children_ok() {
         ]
     }"#;
     let result = parse_and_validate(json);
-    assert!(result.is_ok(), "ErrorNode with empty children should pass: {:?}", result.err());
+    assert!(
+        result.is_ok(),
+        "ErrorNode with empty children should pass: {:?}",
+        result.err()
+    );
 }

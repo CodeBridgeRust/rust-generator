@@ -7,8 +7,8 @@
 //!
 //! Structural kinds (no payload) have `Node.data = None`.
 
-use serde::Deserialize;
 use crate::ast::deser::{opt_bool, opt_string};
+use serde::Deserialize;
 
 /// Tagged union of all node payload types, discriminated by `type`.
 ///

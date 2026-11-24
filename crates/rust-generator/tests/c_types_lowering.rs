@@ -10,7 +10,9 @@
 //! - `typedef_cycle`    — cyclic typedef chain is cut by the depth guard.
 
 use rust_generator::diagnostics::{I_RESTRICT_IGNORED, W_UNSUPPORTED_CONSTRUCT};
-use rust_generator::{create_generator, GenerateInput, GenerateResult, GenerationStatus, GeneratorConfig};
+use rust_generator::{
+    create_generator, GenerateInput, GenerateResult, GenerationStatus, GeneratorConfig,
+};
 
 // ---------------------------------------------------------------------------
 // Helpers

@@ -21,11 +21,11 @@ pub mod validation;
 use std::collections::HashMap;
 
 use crate::ast::{Node, NodeData, NodeId, NodeKind};
-use crate::error::{AstInfo as PublicAstInfo, GenerateError};
 pub use crate::error::AstInfo;
+use crate::error::{AstInfo as PublicAstInfo, GenerateError};
 pub use ast_info::build_ast_info;
 pub use index::{build_node_index, resolve_child};
-pub use schema::{validate_schema, schema_validator};
+pub use schema::{schema_validator, validate_schema};
 pub use validation::{
     validate_child_indices, validate_error_indices, validate_kind_data, validate_spans,
 };
@@ -55,9 +55,7 @@ pub struct ParsedAst {
 /// Full pipeline: parse and validate AST JSON.
 ///
 /// Returns `Ok(ParsedAst)` on success, `Err(GenerateError)` on any failure.
-pub fn parse_and_validate(
-    json: &str,
-) -> Result<ParsedAst, GenerateError> {
+pub fn parse_and_validate(json: &str) -> Result<ParsedAst, GenerateError> {
     // Stage 1: Extract RawAstInfo from raw JSON
     let raw_info = extract_raw_ast_info(json)?;
 
@@ -81,8 +79,9 @@ pub fn parse_and_validate(
         .map_err(|e| GenerateError::Deserialization(format!("Failed to parse AST: {e}")))?;
 
     // Extract source_length from the JSON (it's part of the schema but not in Node)
-    let source_length = extract_source_length(json)
-        .ok_or_else(|| GenerateError::SchemaValidation("Missing source_length in AST JSON".to_string()))?;
+    let source_length = extract_source_length(json).ok_or_else(|| {
+        GenerateError::SchemaValidation("Missing source_length in AST JSON".to_string())
+    })?;
 
     // Extract errors length
     let errors_len = extract_errors_len(json).unwrap_or(0);

@@ -10,6 +10,7 @@
 
 mod expr;
 mod items;
+mod literal;
 mod stmt;
 mod types;
 

@@ -1,10 +1,11 @@
 //! C expression AST nodes → `IrExpr` lowering (ТЗ §13.7, `docs/codegen-map.md` §3.7–§3.8).
 //!
 //! Covers `Identifier`, `IntegerLiteral`, `FloatLiteral`, `BinaryExpr`,
-//! `UnaryExpr` and `AssignmentExpr`; `ParenExpr` is a transparent wrapper.
-//! The remaining expression kinds (`CallExpr`, `MemberExpr`, `IndexExpr`,
-//! `CastExpr`, `TernaryExpr`, `SizeofExpr`, string / char literals) stay
-//! `W_UNSUPPORTED_CONSTRUCT` until their dedicated tasks.
+//! `UnaryExpr`, `AssignmentExpr`, `CallExpr`, `MemberExpr`, `IndexExpr`,
+//! `CastExpr`, `TernaryExpr`, `SizeofExpr` and the string / char literals
+//! (delegated to `literal.rs`); `ParenExpr` is a transparent wrapper.
+//! Constructs that cannot be translated keep a `W_UNSUPPORTED_CONSTRUCT`
+//! diagnostic plus an `IrExpr::Unsupported` stub, so the output stays valid Rust.
 //!
 //! ## Hard constraints enforced here (task hand-off)
 //!
@@ -45,10 +46,11 @@ use crate::diagnostics::{
 };
 use crate::emitter::keywords::is_rust_keyword;
 use crate::error::Severity;
-use crate::mapping::ir::expr::IrExpr;
+use crate::mapping::ir::expr::{IrExpr, SizeofOperand};
 use crate::mapping::ir::stmt::IrStmt;
 use crate::mapping::ir::{Expr, IrNodeMeta, IrType, Stmt};
 
+use super::literal;
 use super::types::TypeCtx;
 
 /// Lowering-owned temporary name for the postfix increment block
@@ -125,7 +127,11 @@ pub(crate) fn lower_expression(ctx: &mut TypeCtx<'_>, idx: usize) -> Option<Expr
                 _ => return unsupported(ctx, idx, "binary expression has no operator"),
             };
             if !BINARY_OPS.contains(&op.as_str()) {
-                return unsupported(ctx, idx, &format!("binary operator '{op}' has no Rust mapping"));
+                return unsupported(
+                    ctx,
+                    idx,
+                    &format!("binary operator '{op}' has no Rust mapping"),
+                );
             }
             let kids = ctx.child_indices(idx);
             if kids.len() != 2 {
@@ -158,7 +164,11 @@ pub(crate) fn lower_expression(ctx: &mut TypeCtx<'_>, idx: usize) -> Option<Expr
                     operand: Box::new(lower_expression(ctx, kids[0])?),
                 },
                 other => {
-                    return unsupported(ctx, idx, &format!("unary operator '{other}' is unsupported"))
+                    return unsupported(
+                        ctx,
+                        idx,
+                        &format!("unary operator '{other}' is unsupported"),
+                    )
                 }
             }
         }
@@ -169,7 +179,11 @@ pub(crate) fn lower_expression(ctx: &mut TypeCtx<'_>, idx: usize) -> Option<Expr
                 _ => return unsupported(ctx, idx, "assignment has no operator"),
             };
             if !ASSIGN_OPS.contains(&op.as_str()) {
-                return unsupported(ctx, idx, &format!("assignment operator '{op}' is unsupported"));
+                return unsupported(
+                    ctx,
+                    idx,
+                    &format!("assignment operator '{op}' is unsupported"),
+                );
             }
             let kids = ctx.child_indices(idx);
             if kids.len() != 2 {
@@ -178,6 +192,232 @@ pub(crate) fn lower_expression(ctx: &mut TypeCtx<'_>, idx: usize) -> Option<Expr
             let left = Box::new(lower_expression(ctx, kids[0])?);
             let right = Box::new(lower_expression(ctx, kids[1])?);
             IrExpr::AssignmentExpr { op, left, right }
+        }
+
+        NodeKind::StringLiteral => return literal::lower_string_literal(ctx, idx),
+
+        NodeKind::CharLiteral => return literal::lower_char_literal(ctx, idx),
+
+        NodeKind::CallExpr => {
+            let is_macro = match ctx.node_data(idx) {
+                Some(NodeData::CallExpr { is_macro }) => *is_macro,
+                _ => None,
+            };
+            let kids = ctx.child_indices(idx);
+            if kids.is_empty() {
+                return unsupported(ctx, idx, "call expression has no callee");
+            }
+            let callee_type = ctx.infer_expr_type(kids[0]);
+            let callee = Box::new(lower_expression(ctx, kids[0])?);
+            let mut args = Vec::new();
+            for &c in &kids[1..] {
+                args.push(lower_expression(ctx, c)?);
+            }
+
+            // Hard rule (codegen-map §3.7): `is_macro == Some(true)` must never
+            // produce `IrExpr::Call` — macro expansion is the preprocessor's job.
+            if is_macro == Some(true) {
+                ctx.push_diag(
+                    Severity::Warning,
+                    W_UNSUPPORTED_CONSTRUCT,
+                    "macro invocation is not expanded in MVP".to_string(),
+                    idx,
+                );
+                let mut operands = vec![*callee];
+                operands.extend(args);
+                return Some(Expr {
+                    meta,
+                    expr: IrExpr::Unsupported {
+                        kind: "CallExpr".to_string(),
+                        reason: "macro invocation".to_string(),
+                        operands,
+                    },
+                });
+            }
+
+            let ret_type = Box::new(match callee_type {
+                Some(IrType::Function { ret, .. }) => *ret,
+                Some(ty) => ty,
+                None => IrType::Opaque {
+                    reason: "call return type unresolved".to_string(),
+                },
+            });
+            IrExpr::CallExpr {
+                callee,
+                args,
+                ret_type,
+            }
+        }
+
+        NodeKind::MemberExpr => {
+            let op = match ctx.node_data(idx) {
+                Some(NodeData::MemberExpr { op }) => op.clone(),
+                _ => return unsupported(ctx, idx, "member expression has no operator"),
+            };
+            if op != "." && op != "->" {
+                return unsupported(
+                    ctx,
+                    idx,
+                    &format!("member operator '{op}' is not `.` or `->`"),
+                );
+            }
+            let kids = ctx.child_indices(idx);
+            if kids.len() != 2 {
+                return unsupported(ctx, idx, "member expression needs object and field");
+            }
+            let member = match ctx.ident_name(kids[1]) {
+                Some(name) => name,
+                None => return unsupported(ctx, idx, "member expression has no field name"),
+            };
+            let object = Box::new(lower_expression(ctx, kids[0])?);
+
+            // Union access is `unsafe` in Rust, and `->` always is under Strict:
+            // the flag tells the emitter which form to wrap.
+            let base_type = ctx.infer_expr_type(kids[0]);
+            let aggregate = match &base_type {
+                Some(IrType::Named { name }) | Some(IrType::Typedef { name }) => Some(name.clone()),
+                Some(IrType::Pointer(inner, _)) if op == "->" => match inner.as_ref() {
+                    IrType::Named { name } | IrType::Typedef { name } => Some(name.clone()),
+                    _ => None,
+                },
+                _ => None,
+            };
+            let is_union = aggregate
+                .as_ref()
+                .is_some_and(|name| ctx.union_names.contains(name));
+
+            IrExpr::MemberExpr {
+                op,
+                object,
+                member,
+                is_union,
+            }
+        }
+
+        NodeKind::IndexExpr => {
+            let kids = ctx.child_indices(idx);
+            if kids.len() != 2 {
+                return unsupported(ctx, idx, "index expression needs base and index");
+            }
+            let base = Box::new(lower_expression(ctx, kids[0])?);
+            let index = Box::new(lower_expression(ctx, kids[1])?);
+            // `ptr_arith` is a lowering decision: the emitter renders
+            // `unsafe { *base.add(index) }` only for a pointer base.
+            let ptr_arith = matches!(ctx.infer_expr_type(kids[0]), Some(IrType::Pointer(..)));
+            IrExpr::IndexExpr {
+                base,
+                index,
+                ptr_arith,
+            }
+        }
+
+        NodeKind::CastExpr => {
+            let kids = ctx.child_indices(idx);
+            if kids.len() != 2 {
+                return unsupported(ctx, idx, "cast needs an operand and a target type");
+            }
+            let (expr_idx, type_idx) = if ctx.is_type_kind(&ctx.node_kind(kids[1])) {
+                (kids[0], kids[1])
+            } else {
+                (kids[1], kids[0])
+            };
+            let operand = Box::new(lower_expression(ctx, expr_idx)?);
+            let target = ctx.lower_type(type_idx);
+
+            if let IrType::Opaque { reason } = &target {
+                return Some(Expr {
+                    meta,
+                    expr: IrExpr::Unsupported {
+                        kind: "CastExpr".to_string(),
+                        reason: format!("cast to incomplete type: {reason}"),
+                        operands: vec![*operand],
+                    },
+                });
+            }
+
+            // Rust cannot `as`-cast a data pointer to a function pointer, so the
+            // emitter renders an `unsafe` `transmute` (codegen-map §3.7).
+            let via_transmute = matches!(target, IrType::Function { .. });
+            if via_transmute {
+                ctx.push_diag(
+                    Severity::Warning,
+                    W_UNSUPPORTED_CONSTRUCT,
+                    "function pointer cast requires unsafe transmute; verify ABI".to_string(),
+                    idx,
+                );
+            }
+            let source = ctx.infer_expr_type(expr_idx).map(Box::new);
+
+            IrExpr::CastExpr {
+                target: Box::new(target),
+                operand,
+                via_transmute,
+                source,
+            }
+        }
+
+        NodeKind::TernaryExpr => {
+            let kids = ctx.child_indices(idx);
+            if kids.len() != 3 {
+                return unsupported(ctx, idx, "ternary expression needs three operands");
+            }
+            // C truthiness: the condition is tested against zero, never coerced
+            // to a Rust `bool` (codegen-map §3.6).
+            let condition = Box::new(Expr {
+                meta: ctx.meta(kids[0]),
+                expr: IrExpr::Truthy {
+                    operand: Box::new(lower_expression(ctx, kids[0])?),
+                },
+            });
+            IrExpr::TernaryExpr {
+                condition,
+                then_branch: Box::new(lower_expression(ctx, kids[1])?),
+                else_branch: Box::new(lower_expression(ctx, kids[2])?),
+            }
+        }
+
+        NodeKind::SizeofExpr => {
+            let is_variadic = match ctx.node_data(idx) {
+                Some(NodeData::SizeofExpr { is_variadic }) => *is_variadic,
+                _ => false,
+            };
+            let kids = ctx.child_indices(idx);
+            if kids.len() != 1 {
+                return unsupported(ctx, idx, "sizeof needs one operand");
+            }
+            let operand_idx = kids[0];
+
+            if is_variadic {
+                return Some(unsupported_expr(ctx, idx, "sizeof... (variadic pack)"));
+            }
+
+            if ctx.is_type_kind(&ctx.node_kind(operand_idx)) {
+                let ty = ctx.lower_type(operand_idx);
+                if matches!(ty, IrType::Function { .. }) {
+                    return Some(unsupported_expr(
+                        ctx,
+                        idx,
+                        "sizeof of a function type; use core::mem::size_of::<Option<unsafe extern \"C\" fn(...)>>()",
+                    ));
+                }
+                IrExpr::SizeofExpr {
+                    is_variadic,
+                    operand: SizeofOperand::Type(Box::new(ty)),
+                }
+            } else {
+                // lvalue-only: `sizeof expr` maps to `size_of_val(&expr)`.
+                if ctx.node_kind(operand_idx) != NodeKind::Identifier {
+                    return Some(unsupported_expr(
+                        ctx,
+                        idx,
+                        "sizeof operand is not a simple lvalue",
+                    ));
+                }
+                IrExpr::SizeofExpr {
+                    is_variadic,
+                    operand: SizeofOperand::Expr(Box::new(lower_expression(ctx, operand_idx)?)),
+                }
+            }
         }
 
         other => {
@@ -356,7 +596,10 @@ fn check_signed_overflow(ctx: &mut TypeCtx<'_>, idx: usize, op: &str, left: usiz
     if !matches!(op, "+" | "-" | "*") {
         return;
     }
-    if !matches!(ctx.config.behavior.overflow_strategy, OverflowStrategy::RustDefault) {
+    if !matches!(
+        ctx.config.behavior.overflow_strategy,
+        OverflowStrategy::RustDefault
+    ) {
         return;
     }
     if operand_class(ctx, left).excludes_overflow_warning()
@@ -455,4 +698,28 @@ fn unsupported(ctx: &mut TypeCtx<'_>, idx: usize, message: &str) -> Option<Expr>
         idx,
     );
     None
+}
+
+/// Record a `W_UNSUPPORTED_CONSTRUCT` diagnostic and yield the `Unsupported`
+/// stub, so the emitter still renders a syntactically valid expression with a
+/// `// TODO` marker (codegen-map §3.7).
+fn unsupported_expr(ctx: &mut TypeCtx<'_>, idx: usize, reason: &str) -> Expr {
+    ctx.push_diag(
+        Severity::Warning,
+        W_UNSUPPORTED_CONSTRUCT,
+        reason.to_string(),
+        idx,
+    );
+    Expr {
+        meta: ctx.meta(idx),
+        expr: IrExpr::Unsupported {
+            kind: format!("{:?}", ctx.node_kind(idx)),
+            reason: reason.to_string(),
+            operands: ctx
+                .child_indices(idx)
+                .into_iter()
+                .filter_map(|c| lower_expression(ctx, c))
+                .collect(),
+        },
+    }
 }

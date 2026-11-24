@@ -19,7 +19,10 @@ use crate::error::GenerateError;
 ///
 /// Returns the first violation as `E_SCHEMA_VALIDATION`, or `Ok(())` if all
 /// spans are valid.
-pub fn validate_spans(nodes: &[crate::ast::RawNode], source_length: usize) -> Result<(), GenerateError> {
+pub fn validate_spans(
+    nodes: &[crate::ast::RawNode],
+    source_length: usize,
+) -> Result<(), GenerateError> {
     for (i, node) in nodes.iter().enumerate() {
         if let Some(span) = &node.span {
             if span.start > span.end {
@@ -129,10 +132,13 @@ pub fn validate_kind_data(
                     raw.kind
                 )));
             }
-            let data = parse_node_data(&raw.data.as_ref().unwrap().type_, &raw.data.as_ref().unwrap().fields)
-                .map_err(|msg| {
-                    GenerateError::SchemaValidation(format!("Node `{}`: {msg}", raw.kind))
-                })?;
+            let data = parse_node_data(
+                &raw.data.as_ref().unwrap().type_,
+                &raw.data.as_ref().unwrap().fields,
+            )
+            .map_err(|msg| {
+                GenerateError::SchemaValidation(format!("Node `{}`: {msg}", raw.kind))
+            })?;
             result.push((kind, Some(data)));
         }
     }
@@ -142,16 +148,18 @@ pub fn validate_kind_data(
 
 /// Parse a `kind` string into `NodeKind`.
 fn parse_node_kind(kind: &str) -> Result<NodeKind, GenerateError> {
-    kind.parse::<NodeKind>().map_err(|msg| {
-        GenerateError::SchemaValidation(format!("Unknown node kind: {msg}"))
-    })
+    kind.parse::<NodeKind>()
+        .map_err(|msg| GenerateError::SchemaValidation(format!("Unknown node kind: {msg}")))
 }
 
 /// Parse a `data.type` string into `NodeData`.
 fn parse_node_data(type_: &str, fields: &serde_json::Value) -> Result<NodeData, GenerateError> {
     // Build a temporary JSON object: {"type": type_, ...fields}
     let mut obj = serde_json::Map::new();
-    obj.insert("type".to_string(), serde_json::Value::String(type_.to_string()));
+    obj.insert(
+        "type".to_string(),
+        serde_json::Value::String(type_.to_string()),
+    );
     if let serde_json::Value::Object(map) = fields {
         for (k, v) in map {
             obj.insert(k.clone(), v.clone());

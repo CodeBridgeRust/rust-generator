@@ -17,8 +17,7 @@ const AST_SCHEMA_JSON: &str = include_str!("../ast-schema.json");
 /// Panics if the embedded schema is invalid JSON or not a valid schema.
 /// This is safe because the schema is baked into the binary at compile time.
 pub fn schema_validator() -> Validator {
-    let schema = serde_json::from_str(AST_SCHEMA_JSON)
-        .expect("ast-schema.json must be valid JSON");
+    let schema = serde_json::from_str(AST_SCHEMA_JSON).expect("ast-schema.json must be valid JSON");
     Validator::new(&schema).expect("ast-schema.json must be a valid JSON Schema")
 }
 
@@ -28,11 +27,18 @@ pub fn schema_validator() -> Validator {
 /// message otherwise.
 pub fn validate_schema(json: &str) -> Result<(), String> {
     let validator = schema_validator();
-    let value: serde_json::Value = serde_json::from_str(json).map_err(|e| format!("Invalid JSON: {e}"))?;
+    let value: serde_json::Value =
+        serde_json::from_str(json).map_err(|e| format!("Invalid JSON: {e}"))?;
     let validation_result = validator.validate(&value);
     if let Err(errors) = validation_result {
         let messages: Vec<String> = errors
-            .map(|e| format!("  - {path}: {detail}", path = e.instance_path, detail = e.instance_path))
+            .map(|e| {
+                format!(
+                    "  - {path}: {detail}",
+                    path = e.instance_path,
+                    detail = e.instance_path
+                )
+            })
             .collect();
         Err(format!(
             "Schema validation failed:\n{}",

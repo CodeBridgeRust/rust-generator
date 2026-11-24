@@ -16,9 +16,9 @@
 
 mod c;
 
+use crate::config::GeneratorConfig;
 use crate::error::{Diagnostic, GenerateError};
 use crate::input::ParsedAst;
-use crate::config::GeneratorConfig;
 use c::CLowering;
 
 // ---------------------------------------------------------------------------
@@ -29,9 +29,7 @@ use c::CLowering;
 #[derive(Debug)]
 pub enum LoweringError {
     /// The source language is not recognised / has no lowering branch.
-    UnknownLanguage {
-        language: String,
-    },
+    UnknownLanguage { language: String },
     /// An error inside a particular lowering implementation.
     Internal(String),
 }

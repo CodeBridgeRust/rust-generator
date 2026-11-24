@@ -23,7 +23,9 @@ pub struct GeneratorHandle(*mut std::boxed::Box<dyn rust_generator::GeneratorPlu
 /// A pointer to a null-terminated JSON string on success, or `NULL` on failure.
 /// The caller must free the result with `ffi_free_string`.
 #[no_mangle]
-pub unsafe extern "C" fn ffi_describe(config_json: *const std::os::raw::c_char) -> *mut std::os::raw::c_char {
+pub unsafe extern "C" fn ffi_describe(
+    config_json: *const std::os::raw::c_char,
+) -> *mut std::os::raw::c_char {
     let config_json = match CStr::from_ptr(config_json).to_str() {
         Ok(s) => s,
         Err(_) => return std::ptr::null_mut(),
@@ -95,7 +97,8 @@ use std::os::raw::c_char;
 fn strdup(s: &str) -> *mut c_char {
     let bytes = s.as_bytes();
     let ptr = unsafe {
-        std::alloc::alloc(std::alloc::Layout::from_size_align(bytes.len() + 1, 1).unwrap()) as *mut c_char
+        std::alloc::alloc(std::alloc::Layout::from_size_align(bytes.len() + 1, 1).unwrap())
+            as *mut c_char
     };
     if !ptr.is_null() {
         unsafe {
@@ -111,7 +114,10 @@ fn strdup(s: &str) -> *mut c_char {
 pub extern "C" fn ffi_free_string(s: *mut c_char) {
     if !s.is_null() {
         unsafe {
-            std::alloc::dealloc(s as *mut u8, std::alloc::Layout::from_size_align(s as usize + 1, 1).unwrap());
+            std::alloc::dealloc(
+                s as *mut u8,
+                std::alloc::Layout::from_size_align(s as usize + 1, 1).unwrap(),
+            );
         }
     }
 }

@@ -33,7 +33,7 @@
 //!   recursion is bounded by `MAX_TYPEDEF_DEPTH` (C forbids cyclic typedefs,
 //!   the guard protects malformed / synthetic ASTs).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::ast::{NodeData, NodeId, NodeKind};
 use crate::config::GeneratorConfig;
@@ -66,6 +66,12 @@ pub(crate) struct TypeCtx<'a> {
     pub anon_struct: u32,
     pub anon_union: u32,
     pub anon_enum: u32,
+    /// Child node index → parent node index. Literal lowering reads the parent
+    /// node to pick `StringContext` (`docs/codegen-map.md` §3.12).
+    parents: BTreeMap<usize, usize>,
+    /// Lowered `union` tag names: a `MemberExpr` whose base resolves to one of
+    /// them is a union access and needs `unsafe` (codegen-map §3.7).
+    pub union_names: BTreeSet<String>,
 }
 
 impl<'a> TypeCtx<'a> {
@@ -74,6 +80,17 @@ impl<'a> TypeCtx<'a> {
         config: &'a GeneratorConfig,
         diagnostics: &'a mut Vec<Diagnostic>,
     ) -> Self {
+        // Parent links, resolved once: the same child id may appear twice in a
+        // DAG-shaped AST, in which case the first occurrence wins.
+        let mut parents: BTreeMap<usize, usize> = BTreeMap::new();
+        for (idx, node) in ast.node.nodes.iter().enumerate() {
+            for &child in &node.children {
+                if let Some(&cidx) = ast.node_index.get(&NodeId(child)) {
+                    parents.entry(cidx).or_insert(idx);
+                }
+            }
+        }
+
         Self {
             ast,
             config,
@@ -83,6 +100,8 @@ impl<'a> TypeCtx<'a> {
             anon_struct: 0,
             anon_union: 0,
             anon_enum: 0,
+            parents,
+            union_names: BTreeSet::new(),
         }
     }
 
@@ -121,34 +140,65 @@ impl<'a> TypeCtx<'a> {
         IrNodeMeta::new(self.node_span(idx), self.node_kind(idx))
     }
 
-    fn ident_name(&self, idx: usize) -> Option<String> {
+    /// Parent node index, when the node is reachable as a child (the root and
+    /// orphan nodes have none).
+    pub(crate) fn parent(&self, idx: usize) -> Option<usize> {
+        self.parents.get(&idx).copied()
+    }
+
+    pub(crate) fn ident_name(&self, idx: usize) -> Option<String> {
         match self.node_data(idx) {
             Some(NodeData::Identifier { name }) if !name.is_empty() => Some(name.clone()),
             _ => None,
         }
     }
 
-    pub(crate) fn push_diag(&mut self, severity: Severity, code: &str, message: String, idx: usize) {
+    pub(crate) fn push_diag(
+        &mut self,
+        severity: Severity,
+        code: &str,
+        message: String,
+        idx: usize,
+    ) {
+        self.push_diag_hint(severity, code, message, None, idx);
+    }
+
+    /// Diagnostic with the `hint` field filled in — `docs/diagnostics.md` makes
+    /// it mandatory for some codes (`W_STRING_LITERAL_LOSSY_UTF8`,
+    /// `W_PREPROCESSOR_DIRECTIVE_FALLBACK`).
+    pub(crate) fn push_diag_hint(
+        &mut self,
+        severity: Severity,
+        code: &str,
+        message: String,
+        hint: Option<String>,
+        idx: usize,
+    ) {
         self.diagnostics.push(Diagnostic {
             severity,
             code: code.to_string(),
             message,
             span: Some(self.node_span(idx)),
             node_kind: Some(format!("{:?}", self.node_kind(idx))),
-            hint: None,
+            hint,
         });
     }
 
     /// Unsupported / unresolvable type position → `IrType::Opaque` plus a
     /// `W_UNSUPPORTED_CONSTRUCT` warning carrying `reason`.
     fn opaque(&mut self, reason: &str, idx: usize) -> IrType {
-        self.push_diag(Severity::Warning, W_UNSUPPORTED_CONSTRUCT, reason.to_string(), idx);
+        self.push_diag(
+            Severity::Warning,
+            W_UNSUPPORTED_CONSTRUCT,
+            reason.to_string(),
+            idx,
+        );
         IrType::Opaque {
             reason: reason.to_string(),
         }
     }
 
-    fn is_type_kind(&self, kind: &NodeKind) -> bool {
+    pub(crate) fn is_type_kind(&self, kind: &NodeKind) -> bool {
         matches!(
             kind,
             NodeKind::TypeSpecifier
@@ -174,7 +224,11 @@ impl<'a> TypeCtx<'a> {
             NodeKind::ParameterDeclaration => self.lower_declaration_type(idx),
             NodeKind::ParenExpr => {
                 // Transparent wrapper: lower the first type child.
-                match self.child_indices(idx).into_iter().find(|&c| self.is_type_kind(&self.node_kind(c))) {
+                match self
+                    .child_indices(idx)
+                    .into_iter()
+                    .find(|&c| self.is_type_kind(&self.node_kind(c)))
+                {
                     Some(c) => self.lower_type(c),
                     None => self.opaque("parenthesized type has no type subtree", idx),
                 }
@@ -183,7 +237,9 @@ impl<'a> TypeCtx<'a> {
                 Some(name) => self.resolve_named(&name, 0, idx),
                 None => self.opaque("identifier in type position has no name", idx),
             },
-            kind @ (NodeKind::StructDeclaration | NodeKind::UnionDeclaration | NodeKind::EnumDeclaration) => {
+            kind @ (NodeKind::StructDeclaration
+            | NodeKind::UnionDeclaration
+            | NodeKind::EnumDeclaration) => {
                 let name = match self.node_data(idx) {
                     Some(NodeData::StructDef { name })
                     | Some(NodeData::UnionDef { name })
@@ -216,6 +272,59 @@ impl<'a> TypeCtx<'a> {
         match typed {
             Some(c) => self.lower_type(c),
             None => self.opaque("declaration has no type subtree", decl_idx),
+        }
+    }
+
+    // -- expression type inference -------------------------------------------
+
+    /// Best-effort type of an expression subtree. Expression lowering uses it to
+    /// decide pointer arithmetic (`IndexExpr`), union access (`MemberExpr`),
+    /// function-pointer casts (`CastExpr`) and `StringContext` from the parent
+    /// node. `None` means "type unknown" — the caller keeps the conservative
+    /// fallback rather than guessing.
+    pub(crate) fn infer_expr_type(&mut self, idx: usize) -> Option<IrType> {
+        let kids = self.child_indices(idx);
+        match self.node_kind(idx) {
+            NodeKind::Identifier => match self.ident_name(idx) {
+                Some(name) => self.var_types.get(&name).cloned(),
+                None => None,
+            },
+            NodeKind::ParenExpr => kids.first().and_then(|&c| self.infer_expr_type(c)),
+            NodeKind::StringLiteral => Some(IrType::Pointer(Box::new(IrType::Char), true)),
+            NodeKind::CharLiteral => Some(IrType::Char),
+            NodeKind::IntegerLiteral => Some(IrType::Int(IrIntKind::Int)),
+            NodeKind::FloatLiteral => Some(IrType::Float(IrFloatKind::Double)),
+            NodeKind::CastExpr => kids
+                .iter()
+                .find(|&c| self.is_type_kind(&self.node_kind(*c)))
+                .map(|&c| self.lower_type(c)),
+            NodeKind::UnaryExpr => {
+                let op = match self.node_data(idx) {
+                    Some(NodeData::UnaryExpr { op, .. }) => op.clone(),
+                    _ => return None,
+                };
+                let inner = kids.first().and_then(|&c| self.infer_expr_type(c));
+                match op.as_str() {
+                    "&" => inner.map(|t| IrType::Pointer(Box::new(t), false)),
+                    "*" => match inner {
+                        Some(IrType::Pointer(inner, _)) => Some((*inner).clone()),
+                        Some(IrType::Array(inner, _)) => Some((*inner).clone()),
+                        _ => None,
+                    },
+                    _ => inner,
+                }
+            }
+            NodeKind::CallExpr => match kids.first().and_then(|&c| self.infer_expr_type(c)) {
+                Some(IrType::Function { ret, .. }) => Some((*ret).clone()),
+                _ => None,
+            },
+            NodeKind::IndexExpr => match kids.first().and_then(|&c| self.infer_expr_type(c)) {
+                Some(IrType::Pointer(inner, _)) | Some(IrType::Array(inner, _)) => {
+                    Some((*inner).clone())
+                }
+                _ => None,
+            },
+            _ => None,
         }
     }
 
@@ -514,7 +623,10 @@ impl<'a> TypeCtx<'a> {
             _ => (text, 10),
         };
         // Strip C integer suffixes (`u`, `l`, `ul`, `ll`, `ull`).
-        let digits: String = digits.chars().filter(|c| !matches!(c, 'u' | 'U' | 'l' | 'L')).collect();
+        let digits: String = digits
+            .chars()
+            .filter(|c| !matches!(c, 'u' | 'U' | 'l' | 'L'))
+            .collect();
         u64::from_str_radix(&digits, radix).ok().map(|n| n as usize)
     }
 
@@ -549,7 +661,8 @@ impl<'a> TypeCtx<'a> {
             self.push_diag(
                 Severity::Warning,
                 W_UNSUPPORTED_CONSTRUCT,
-                "variadic function-pointer type: `...` is not representable in a Rust fn type".to_string(),
+                "variadic function-pointer type: `...` is not representable in a Rust fn type"
+                    .to_string(),
                 idx,
             );
         }

@@ -5,13 +5,10 @@
 //! 2. Pass AST JSON and config to `generate()`.
 //! 3. Inspect the result (status, code, diagnostics, metadata).
 
-use rust_generator::{
-    create_generator, GenerateInput, GeneratorConfig, GeneratorPlugin,
-};
+use rust_generator::{create_generator, GenerateInput, GeneratorConfig, GeneratorPlugin};
 
 fn generate_rust(ast_json: &str) -> Result<String, Box<dyn std::error::Error>> {
-    let generator: Box<dyn GeneratorPlugin> =
-        create_generator(GeneratorConfig::default());
+    let generator: Box<dyn GeneratorPlugin> = create_generator(GeneratorConfig::default());
 
     let result = generator.generate(GenerateInput {
         ast_json,

@@ -11,6 +11,6 @@ mod node_data;
 mod node_kind;
 
 pub use node::*;
+pub use node::{NodeId, Span};
 pub use node_data::NodeData;
 pub use node_kind::NodeKind;
-pub use node::{Span, NodeId};

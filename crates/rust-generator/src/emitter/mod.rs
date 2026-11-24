@@ -19,6 +19,12 @@
 //! - A `Void` return omits the `-> R` arrow entirely (never `-> ()`).
 //! - `goto` lowering introduces `__state` as a local inside the function
 //!   body only — never at module level.
+//! - `unsafe` is emitted as a localized block (`unsafe { … }`) under the
+//!   `Strict` strategy, or as an `unsafe fn` wrapper under `Unsafe`
+//!   (`docs/codegen-map.md` §3.8); the emitter never decides *which*
+//!   expression needs it — that is the lowering's decision, carried by IR flags.
+//! - Literals are rendered from the IR's context/prefix fields only
+//!   (`docs/codegen-map.md` §3.13): the emitter never infers them.
 
 pub mod indent;
 pub mod keywords;
@@ -26,13 +32,13 @@ pub mod writer;
 
 use std::io::Write;
 
-use crate::config::{GeneratorConfig, Visibility};
+use crate::config::{GeneratorConfig, UnsafeStrategy, Visibility};
 use crate::mapping::ir::expr::IrExpr;
 use crate::mapping::ir::stmt::IrStmt;
 use crate::mapping::ir::{
-    EnumVariant, Expr, IrCharLiteral, IrFloatKind, IrIntKind, IrItem, IrModule, IrStringLiteral,
-    IrType, IrUIntKind, Item, MatchPattern, SizeofOperand, Spanned, Stmt, StringContext,
-    StructField,
+    CharPrefix, EnumVariant, Expr, IrCharLiteral, IrFloatKind, IrIntKind, IrItem, IrModule,
+    IrStringLiteral, IrType, IrUIntKind, Item, MatchPattern, SizeofOperand, Spanned, Stmt,
+    StringContext, StructField,
 };
 
 use keywords::sanitize_identifier;
@@ -451,7 +457,7 @@ impl<'a> Emitter<'a> {
             // Dereference: `unsafe` is localised here — the IR marks the
             // access, the emitter never spreads `unsafe` heuristically.
             IrExpr::Deref { operand } => {
-                format!("unsafe {{ (*{}) }}", self.expr_to_string(operand))
+                self.unsafe_block(format!("(*{})", self.expr_to_string(operand)))
             }
             IrExpr::Block { stmts } => self.inline_block(stmts),
             IrExpr::AssignmentExpr { op, left, right } => format!(
@@ -467,25 +473,90 @@ impl<'a> Emitter<'a> {
                     .join(", ");
                 format!("{}({rendered})", self.expr_to_string(callee))
             }
-            IrExpr::MemberExpr { op, object, member } => {
+            // `->` and union access are `unsafe` in Rust; the lowering flags
+            // which access needs the wrapper (`docs/codegen-map.md` §3.7).
+            IrExpr::MemberExpr {
+                op,
+                object,
+                member,
+                is_union,
+            } => {
                 let obj = self.expr_to_string(object);
                 let field = self.sanitize(member);
-                if op == "->" {
+                let access = if op == "->" {
                     format!("(*{obj}).{field}")
                 } else {
                     format!("{obj}.{field}")
+                };
+                if op == "->" || *is_union {
+                    self.unsafe_block(access)
+                } else {
+                    access
                 }
             }
-            IrExpr::IndexExpr { base, index } => format!(
-                "{}[{}]",
-                self.expr_to_string(base),
-                self.expr_to_string(index)
-            ),
-            IrExpr::CastExpr { target, operand } => format!(
-                "({} as {})",
-                self.expr_to_string(operand),
-                self.type_to_string(target)
-            ),
+            IrExpr::IndexExpr {
+                base,
+                index,
+                ptr_arith,
+            } => {
+                let b = self.expr_to_string(base);
+                let i = self.expr_to_string(index);
+                if *ptr_arith {
+                    self.unsafe_block(format!("*{b}.add({i})"))
+                } else {
+                    format!("{b}[{i}]")
+                }
+            }
+            IrExpr::CastExpr {
+                target,
+                operand,
+                via_transmute,
+                source,
+            } => {
+                let value = self.expr_to_string(operand);
+                let to = self.type_to_string(target);
+                if *via_transmute {
+                    // Rust cannot `as`-cast a data pointer to a function pointer.
+                    let from = match source {
+                        Some(t) => self.type_to_string(t),
+                        None => "*mut core::ffi::c_void".to_string(),
+                    };
+                    return self
+                        .unsafe_block(format!("core::mem::transmute::<{from}, {to}>({value})"));
+                }
+                format!("({value} as {to})")
+            }
+            // A construct lowering could not translate: the TODO comment plus a
+            // value-compatible placeholder keeps the output compilable.
+            IrExpr::Unsupported {
+                kind,
+                reason,
+                operands,
+            } => {
+                let detail = match operands.as_slice() {
+                    [] => String::new(),
+                    [first] => self.expr_to_string(first),
+                    [callee, args @ ..] if kind.as_str() == "CallExpr" => format!(
+                        "{}({})",
+                        self.expr_to_string(callee),
+                        args.iter()
+                            .map(|a| self.expr_to_string(a))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ),
+                    parts => parts
+                        .iter()
+                        .map(|o| self.expr_to_string(o))
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                };
+                let comment = if detail.is_empty() {
+                    format!("/* TODO: {reason} */")
+                } else {
+                    format!("/* TODO: {reason}: {detail} */")
+                };
+                format!("{comment} unreachable!()")
+            }
             IrExpr::TernaryExpr {
                 condition,
                 then_branch,
@@ -508,14 +579,17 @@ impl<'a> Emitter<'a> {
         }
     }
 
+    /// Apply the `StringContext` chosen by lowering (codegen-map §3.12). The
+    /// emitter never decides the context itself.
     fn string_literal(&self, lit: &IrStringLiteral) -> String {
-        let body = escape_byte_string(&lit.value);
-        let suffix = if matches!(lit.context, StringContext::CStr) {
-            "\\0"
-        } else {
-            ""
-        };
-        format!("b\"{body}{suffix}\"")
+        match lit.context {
+            StringContext::Pointer => format!("c\"{}\".as_ptr()", escape_c_string(&lit.value)),
+            // The C object is an array of `char`, so the NUL is part of the value.
+            StringContext::Array => format!("*b\"{}\\0\"", escape_byte_string(&lit.value)),
+            StringContext::CStr | StringContext::Unknown => {
+                format!("c\"{}\"", escape_c_string(&lit.value))
+            }
+        }
     }
 
     /// Render an `IrExpr::Block` as a one-line Rust block expression. The
@@ -636,6 +710,17 @@ impl<'a> Emitter<'a> {
 
     // -- helpers ------------------------------------------------------------
 
+    /// Wrap a construct that requires `unsafe` (deref, `->`, union access,
+    /// pointer arithmetic, `transmute`). The IR marks which accesses need it;
+    /// the emitter localises the block and never spreads `unsafe` heuristically
+    /// (ТЗ §13.10, `UnsafeStrategy::Strict`).
+    fn unsafe_block(&self, rendered: String) -> String {
+        match self.config.behavior.unsafe_strategy {
+            UnsafeStrategy::Strict => format!("unsafe {{ {rendered} }}"),
+            UnsafeStrategy::Minimal => rendered,
+        }
+    }
+
     fn vis(&self) -> &'static str {
         match self.config.behavior.visibility {
             Visibility::Pub => "pub ",
@@ -678,7 +763,8 @@ fn expr_value(expr: &Expr) -> String {
     }
 }
 
-/// Escape a Rust byte-string body (`b"..."`).
+/// Escape a Rust byte-string body (`b"…"`) — control characters take the
+/// `\xNN` form, which is the only one a byte literal accepts.
 fn escape_byte_string(value: &str) -> String {
     let mut out = String::with_capacity(value.len() + 2);
     for c in value.chars() {
@@ -688,21 +774,86 @@ fn escape_byte_string(value: &str) -> String {
             '\n' => out.push_str("\\n"),
             '\t' => out.push_str("\\t"),
             '\r' => out.push_str("\\r"),
+            c if c.is_control() => {
+                out.push_str(&format!("\\x{:02X}", c as u32));
+            }
             _ => out.push(c),
         }
     }
     out
 }
 
-/// Render a C character literal as a Rust `char`.
+/// Escape a Rust `c"…"` body. C escapes that have no Rust spelling (`\a`, `\v`)
+/// arrive here already decoded as control characters and are rendered as
+/// `\u{XX}` (`docs/codegen-map.md` §3.14).
+fn escape_c_string(value: &str) -> String {
+    let mut out = String::with_capacity(value.len() + 2);
+    for c in value.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\t' => out.push_str("\\t"),
+            '\r' => out.push_str("\\r"),
+            c if c.is_control() => out.push_str(&format!("\\u{{{:X}}}", c as u32)),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// Render a C character literal per the prefix table (`docs/codegen-map.md`
+/// §3.13). A lossy literal is never rendered as `b'\u{FFFD}'` — that is
+/// syntactically invalid — it becomes the prefix-scoped stub plus a TODO.
 fn char_literal(lit: &IrCharLiteral) -> String {
-    match lit.value {
-        '\'' => "'\\''".to_string(),
-        '\\' => "'\\\\'".to_string(),
-        '\n' => "'\\n'".to_string(),
-        '\t' => "'\\t'".to_string(),
-        '\r' => "'\\r'".to_string(),
-        c => format!("'{c}'"),
+    if lit.lossy {
+        return format!(
+            "/* TODO: invalid char literal */ 0 as {}",
+            char_stub_type(lit.prefix)
+        );
+    }
+    match lit.prefix {
+        CharPrefix::Narrow => format!("b'{}' as core::ffi::c_int", escape_byte_char(lit.value)),
+        CharPrefix::U8 => format!("b'{}' as u8", escape_byte_char(lit.value)),
+        CharPrefix::L | CharPrefix::U => format!("'{}' as u32", escape_char(lit.value)),
+        CharPrefix::U16 => format!("'{}' as u16", escape_char(lit.value)),
+    }
+}
+
+/// The Rust type of the lossy char-literal stub, per prefix (§3.13).
+fn char_stub_type(prefix: CharPrefix) -> &'static str {
+    match prefix {
+        CharPrefix::Narrow => "core::ffi::c_int",
+        CharPrefix::L | CharPrefix::U => "u32",
+        CharPrefix::U16 => "u16",
+        CharPrefix::U8 => "u8",
+    }
+}
+
+/// Escape one character inside a `b'…'` byte literal.
+fn escape_byte_char(c: char) -> String {
+    match c {
+        '\'' => "\\'".to_string(),
+        '\\' => "\\\\".to_string(),
+        '\n' => "\\n".to_string(),
+        '\t' => "\\t".to_string(),
+        '\r' => "\\r".to_string(),
+        c if c.is_ascii_graphic() => c.to_string(),
+        c if c.is_control() => format!("\\x{:02X}", c as u32),
+        c => c.to_string(),
+    }
+}
+
+/// Escape one character inside a `'…'` char literal.
+fn escape_char(c: char) -> String {
+    match c {
+        '\'' => "\\'".to_string(),
+        '\\' => "\\\\".to_string(),
+        '\n' => "\\n".to_string(),
+        '\t' => "\\t".to_string(),
+        '\r' => "\\r".to_string(),
+        c if c.is_control() => format!("\\u{{{:X}}}", c as u32),
+        c => c.to_string(),
     }
 }
 

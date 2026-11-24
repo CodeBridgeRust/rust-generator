@@ -118,10 +118,7 @@ pub enum ValidationError {
         data_type: String,
     },
     /// A child index in a `children` array is out of bounds.
-    ChildIndexOutOfRange {
-        node_index: usize,
-        child: u32,
-    },
+    ChildIndexOutOfRange { node_index: usize, child: u32 },
     /// An `ErrorNode.error_index` points beyond `ast.errors`.
     ErrorIndexOutOfRange {
         node_index: usize,

@@ -10,7 +10,9 @@
 //! - `variable_const`      — `storage_class == "const"` is a type qualifier artefact → `W_UNSUPPORTED_CONSTRUCT` (status `Partial`).
 
 use rust_generator::diagnostics::{I_ANON_TYPE_GENERATED, W_UNSUPPORTED_CONSTRUCT};
-use rust_generator::{create_generator, GenerateInput, GenerateResult, GenerationStatus, GeneratorConfig};
+use rust_generator::{
+    create_generator, GenerateInput, GenerateResult, GenerationStatus, GeneratorConfig,
+};
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -156,10 +158,12 @@ fn struct_empty() {
     let result = generate(STRUCT_EMPTY_AST);
 
     assert_eq!(result.status, GenerationStatus::Success);
-    assert!(result.diagnostics.is_empty(), "named empty struct: no diagnostics");
+    assert!(
+        result.diagnostics.is_empty(),
+        "named empty struct: no diagnostics"
+    );
     assert_eq!(
-        result.code,
-        "#[repr(C)]\npub struct Empty {\n    pub _opaque: [u8; 0],\n}\n",
+        result.code, "#[repr(C)]\npub struct Empty {\n    pub _opaque: [u8; 0],\n}\n",
         "an empty #[repr(C)] struct must carry the synthetic _opaque field"
     );
 }
@@ -175,8 +179,7 @@ fn struct_named() {
     assert_eq!(result.status, GenerationStatus::Success);
     assert!(result.diagnostics.is_empty());
     assert_eq!(
-        result.code,
-        "#[repr(C)]\npub struct Point {\n    pub x: i32,\n}\n",
+        result.code, "#[repr(C)]\npub struct Point {\n    pub x: i32,\n}\n",
         "snapshot"
     );
 }
@@ -195,8 +198,7 @@ fn anon_struct() {
         "the generated-name note is info-level and must not degrade the status"
     );
     assert_eq!(
-        result.code,
-        "#[repr(C)]\npub struct AnonStruct1 {\n    pub a: i32,\n}\n",
+        result.code, "#[repr(C)]\npub struct AnonStruct1 {\n    pub a: i32,\n}\n",
         "anonymous aggregates get a deterministic AnonStructN name"
     );
 

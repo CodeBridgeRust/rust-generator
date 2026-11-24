@@ -7,12 +7,12 @@
 //! - Normal flow: valid input passes all checks
 
 use rust_generator::diagnostics::{
-    E_AST_ERRORS_FAILED, E_DESERIALIZATION, I_MINOR_VERSION_MISMATCH, E_SCHEMA_VALIDATION,
-    E_UNSUPPORTED_LANGUAGE,
+    E_AST_ERRORS_FAILED, E_DESERIALIZATION, E_SCHEMA_VALIDATION, E_UNSUPPORTED_LANGUAGE,
+    I_MINOR_VERSION_MISMATCH,
 };
 use rust_generator::{
-    create_generator, validate_ast_json, ValidationError, GenerateInput, GenerationStatus,
-    GeneratorConfig, GeneratorPlugin,
+    create_generator, validate_ast_json, GenerateInput, GenerationStatus, GeneratorConfig,
+    GeneratorPlugin, ValidationError,
 };
 
 // ===========================================================================
@@ -200,7 +200,11 @@ fn minor_version_mismatch_info_diagnostic() {
     });
 
     // Should succeed (Error diagnostic about schema goes into diagnostics)
-    assert!(result.is_ok(), "Minor version should still pass: {:?}", result.err());
+    assert!(
+        result.is_ok(),
+        "Minor version should still pass: {:?}",
+        result.err()
+    );
     let gen_result = result.unwrap();
     assert!(
         gen_result.metadata.ast_version == "1.2",
@@ -251,13 +255,11 @@ fn valid_ast_passes_all_checks() {
         "Valid AST should have Success status"
     );
     assert_eq!(
-        gen_result.metadata.target_language,
-        "rust",
+        gen_result.metadata.target_language, "rust",
         "Should target rust"
     );
     assert_eq!(
-        gen_result.metadata.source_language,
-        "c",
+        gen_result.metadata.source_language, "c",
         "Should be C source"
     );
 }
@@ -313,7 +315,11 @@ fn schema_validation_error_becomes_diagnostic() {
     });
 
     // 1.5 is in range [1.0..∞), passes version check, but fails schema validation
-    assert!(result.is_ok(), "1.5 should pass version check: {:?}", result.err());
+    assert!(
+        result.is_ok(),
+        "1.5 should pass version check: {:?}",
+        result.err()
+    );
     let gen_result = result.unwrap();
     // Schema validation error becomes a diagnostic, not a fatal error
     assert!(
@@ -344,7 +350,10 @@ fn deserialization_error_becomes_diagnostic() {
         config: GeneratorConfig::default(),
     });
 
-    assert!(result.is_ok(), "Invalid JSON should produce diagnostic, not Err");
+    assert!(
+        result.is_ok(),
+        "Invalid JSON should produce diagnostic, not Err"
+    );
     let gen_result = result.unwrap();
     let deser_diag = gen_result
         .diagnostics
@@ -355,7 +364,10 @@ fn deserialization_error_becomes_diagnostic() {
         "Should have deserialization diagnostic, got: {:?}",
         gen_result.diagnostics
     );
-    assert_eq!(deser_diag.unwrap().severity, rust_generator::Severity::Error);
+    assert_eq!(
+        deser_diag.unwrap().severity,
+        rust_generator::Severity::Error
+    );
 }
 
 // ===========================================================================
@@ -373,7 +385,11 @@ fn generate_to_writer_returns_empty_code() {
         &mut buf,
     );
 
-    assert!(result.is_ok(), "generate_to_writer should succeed: {:?}", result.err());
+    assert!(
+        result.is_ok(),
+        "generate_to_writer should succeed: {:?}",
+        result.err()
+    );
     let gen_result = result.unwrap();
     assert!(
         gen_result.code.is_empty(),

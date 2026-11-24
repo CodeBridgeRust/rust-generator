@@ -113,6 +113,9 @@ pub enum IrExpr {
         object: Box<Expr>,
         /// The member name.
         member: String,
+        /// The object is a union: Rust field access is `unsafe`, so the emitter
+        /// wraps it (`docs/codegen-map.md` §3.7 `MemberExpr`).
+        is_union: bool,
     },
 
     /// `a[i]` — array / pointer indexing.
@@ -121,6 +124,9 @@ pub enum IrExpr {
         base: Box<Expr>,
         /// The index expression.
         index: Box<Expr>,
+        /// The base is a pointer: `unsafe { *base.add(index) }` instead of the
+        /// bounds-checked `base[index]` (`docs/codegen-map.md` §3.7 `IndexExpr`).
+        ptr_arith: bool,
     },
 
     /// `(type) expr` — C-style cast.
@@ -129,6 +135,14 @@ pub enum IrExpr {
         target: Box<IrType>,
         /// The operand expression.
         operand: Box<Expr>,
+        /// Function-pointer cast: Rust cannot `as`-cast a data pointer to a
+        /// function pointer, so the emitter renders
+        /// `unsafe { core::mem::transmute::<S, T>(expr) }`
+        /// (`docs/codegen-map.md` §3.7 `CastExpr`).
+        via_transmute: bool,
+        /// Source type of the operand, required by `transmute` when
+        /// `via_transmute` is set.
+        source: Option<Box<IrType>>,
     },
 
     /// `cond ? then : else` — ternary / conditional expression.
@@ -156,6 +170,19 @@ pub enum IrExpr {
         is_variadic: bool,
         /// Either the type being sizeof'd or the operand (for `sizeof expr`).
         operand: SizeofOperand,
+    },
+
+    /// A construct lowering could not translate. It carries the source construct
+    /// label, the reason and the already-lowered sub-expressions so the emitter
+    /// can render `/* TODO: <reason>: <operands> */` plus a value-compatible
+    /// placeholder (`docs/codegen-map.md` §3.7 `CallExpr`).
+    Unsupported {
+        /// Source construct label, e.g. `CallExpr`.
+        kind: String,
+        /// Why it could not be lowered, e.g. `macro invocation`.
+        reason: String,
+        /// Lowered operands, in source order, for the TODO comment.
+        operands: Vec<Expr>,
     },
 }
 

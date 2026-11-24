@@ -248,3 +248,170 @@ fn switch_fallthrough_compiles() {
     assert!(code.contains("'sw: loop {"), "labeled loop: {code}");
     compile_deny_warnings(code, "switch_fallthrough");
 }
+
+// ---------------------------------------------------------------------------
+// Task 5.4 — literals and complex expressions
+// ---------------------------------------------------------------------------
+
+/// Four functions returning the lossy char-literal stub for each prefix
+/// (`docs/codegen-map.md` §3.13): `c_int`, `u8`, `u32`, `u16`.
+const CHAR_STUB_AST: &str = r#"{
+    "version": "1.0", "language": "c", "source_length": 120, "root": 0,
+    "nodes": [
+        { "kind": "TranslationUnit", "span": {"start":0,"end":120}, "children": [1,2,3,4], "data": null },
+        { "kind": "FunctionDefinition", "span": {"start":0,"end":30}, "children": [5,9],
+          "data": { "type": "FunctionDef", "name": "f_int", "storage_class": "" } },
+        { "kind": "FunctionDefinition", "span": {"start":30,"end":60}, "children": [6,10],
+          "data": { "type": "FunctionDef", "name": "f_u8", "storage_class": "" } },
+        { "kind": "FunctionDefinition", "span": {"start":60,"end":90}, "children": [7,11],
+          "data": { "type": "FunctionDef", "name": "f_u32", "storage_class": "" } },
+        { "kind": "FunctionDefinition", "span": {"start":90,"end":120}, "children": [8,12],
+          "data": { "type": "FunctionDef", "name": "f_u16", "storage_class": "" } },
+        { "kind": "TypeSpecifier", "span": {"start":0,"end":3}, "children": [13], "data": null },
+        { "kind": "TypeSpecifier", "span": {"start":30,"end":43}, "children": [14,15], "data": null },
+        { "kind": "TypeSpecifier", "span": {"start":60,"end":72}, "children": [14,13], "data": null },
+        { "kind": "TypeSpecifier", "span": {"start":90,"end":104}, "children": [14,16], "data": null },
+        { "kind": "CompoundStatement", "span": {"start":16,"end":30}, "children": [17], "data": null },
+        { "kind": "CompoundStatement", "span": {"start":46,"end":60}, "children": [18], "data": null },
+        { "kind": "CompoundStatement", "span": {"start":75,"end":90}, "children": [19], "data": null },
+        { "kind": "CompoundStatement", "span": {"start":107,"end":120}, "children": [20], "data": null },
+        { "kind": "Identifier", "span": {"start":0,"end":3}, "children": [],
+          "data": { "type": "Identifier", "name": "int" } },
+        { "kind": "Identifier", "span": {"start":30,"end":38}, "children": [],
+          "data": { "type": "Identifier", "name": "unsigned" } },
+        { "kind": "Identifier", "span": {"start":39,"end":43}, "children": [],
+          "data": { "type": "Identifier", "name": "char" } },
+        { "kind": "Identifier", "span": {"start":90,"end":95}, "children": [],
+          "data": { "type": "Identifier", "name": "short" } },
+        { "kind": "ReturnStatement", "span": {"start":18,"end":28}, "children": [21], "data": null },
+        { "kind": "ReturnStatement", "span": {"start":48,"end":58}, "children": [22], "data": null },
+        { "kind": "ReturnStatement", "span": {"start":77,"end":88}, "children": [23], "data": null },
+        { "kind": "ReturnStatement", "span": {"start":109,"end":118}, "children": [24], "data": null },
+        { "kind": "CharLiteral", "span": {"start":25,"end":28}, "children": [],
+          "data": { "type": "CharLiteral", "value": "\uFFFD" } },
+        { "kind": "CharLiteral", "span": {"start":55,"end":58}, "children": [],
+          "data": { "type": "CharLiteral", "value": "\uFFFD", "encoding": "u8" } },
+        { "kind": "CharLiteral", "span": {"start":85,"end":88}, "children": [],
+          "data": { "type": "CharLiteral", "value": "\uFFFD", "encoding": "L" } },
+        { "kind": "CharLiteral", "span": {"start":115,"end":118}, "children": [],
+          "data": { "type": "CharLiteral", "value": "\uFFFD", "encoding": "u" } }
+    ],
+    "errors": []
+}"#;
+
+#[test]
+fn lossy_char_literal_stub_types() {
+    let result = generate(CHAR_STUB_AST);
+
+    // Every stub is a warning-level loss, so the run is Partial.
+    assert_eq!(result.status, GenerationStatus::Partial);
+
+    let code = &result.code;
+    for stub in ["0 as core::ffi::c_int", "0 as u8", "0 as u32", "0 as u16"] {
+        assert!(code.contains(stub), "prefix-scoped stub {stub}: {code}");
+    }
+    assert!(
+        code.contains("/* TODO: invalid char literal */"),
+        "each stub carries the TODO: {code}"
+    );
+    assert!(
+        !code.contains("b'\\u{FFFD}'"),
+        "b'\\u{{FFFD}}' is not valid Rust: {code}"
+    );
+
+    compile_deny_warnings(code, "char_stub_types");
+}
+
+/// `unsigned char S[6] = "hello";` — the Array context renders `*b"hello\0"`,
+/// never `c"hello"` (codegen-map §3.7 `StringLiteral`). The name is uppercase
+/// because `rustc -D warnings` requires `non_upper_case_globals` for file-scope
+/// statics.
+const BYTE_ARRAY_AST: &str = r#"{
+    "version": "1.0", "language": "c", "source_length": 30, "root": 0,
+    "nodes": [
+        { "kind": "TranslationUnit", "span": {"start":0,"end":30}, "children": [1], "data": null },
+        { "kind": "VariableDeclaration", "span": {"start":0,"end":28}, "children": [2,3],
+          "data": { "type": "VariableDecl", "name": "S", "storage_class": "" } },
+        { "kind": "ArrayType", "span": {"start":0,"end":16}, "children": [4,5], "data": null },
+        { "kind": "StringLiteral", "span": {"start":22,"end":29}, "children": [],
+          "data": { "type": "StringLiteral", "value": "hello" } },
+        { "kind": "TypeSpecifier", "span": {"start":0,"end":13}, "children": [6,7], "data": null },
+        { "kind": "IntegerLiteral", "span": {"start":13,"end":14}, "children": [],
+          "data": { "type": "IntegerLiteral", "value": "6" } },
+        { "kind": "Identifier", "span": {"start":0,"end":8}, "children": [],
+          "data": { "type": "Identifier", "name": "unsigned" } },
+        { "kind": "Identifier", "span": {"start":9,"end":13}, "children": [],
+          "data": { "type": "Identifier", "name": "char" } }
+    ],
+    "errors": []
+}"#;
+
+#[test]
+fn byte_array_lit() {
+    let result = generate(BYTE_ARRAY_AST);
+
+    let code = &result.code;
+    assert!(
+        code.contains("*b\"hello\\0\""),
+        "array context keeps the NUL: {code}"
+    );
+    assert!(
+        !code.contains("c\"hello\""),
+        "array context is not a CStr: {code}"
+    );
+
+    compile_deny_warnings(code, "byte_array_lit");
+}
+
+/// `const char *P = "x";\nvoid f(void) { ((void(*)(int))P); }` — the
+/// function-pointer cast is an `unsafe` transmute (codegen-map §3.7 `CastExpr`). The operand is a
+/// file-scope pointer (uppercase name: `rustc -D warnings` requires
+/// `non_upper_case_globals` for statics) because the emitter names every
+/// parameter `_`, so a body cannot reference one.
+const FNPTR_CAST_AST: &str = r#"{
+    "version": "1.0", "language": "c", "source_length": 40, "root": 0,
+    "nodes": [
+        { "kind": "TranslationUnit", "span": {"start":0,"end":40}, "children": [1,2], "data": null },
+        { "kind": "VariableDeclaration", "span": {"start":0,"end":14}, "children": [3,4],
+          "data": { "type": "VariableDecl", "name": "P", "storage_class": "" } },
+        { "kind": "FunctionDefinition", "span": {"start":15,"end":40}, "children": [5,6],
+          "data": { "type": "FunctionDef", "name": "f", "storage_class": "" } },
+        { "kind": "PointerType", "span": {"start":0,"end":12}, "children": [17,7], "data": null },
+        { "kind": "StringLiteral", "span": {"start":8,"end":11}, "children": [],
+          "data": { "type": "StringLiteral", "value": "x" } },
+        { "kind": "TypeSpecifier", "span": {"start":15,"end":19}, "children": [10], "data": null },
+        { "kind": "CompoundStatement", "span": {"start":25,"end":40}, "children": [8], "data": null },
+        { "kind": "TypeSpecifier", "span": {"start":0,"end":4}, "children": [11], "data": null },
+        { "kind": "ExpressionStatement", "span": {"start":27,"end":39}, "children": [9], "data": null },
+        { "kind": "CastExpr", "span": {"start":27,"end":38}, "children": [12,13],
+          "data": { "type": "CastExpr" } },
+        { "kind": "Identifier", "span": {"start":15,"end":19}, "children": [],
+          "data": { "type": "Identifier", "name": "void" } },
+        { "kind": "Identifier", "span": {"start":0,"end":4}, "children": [],
+          "data": { "type": "Identifier", "name": "char" } },
+        { "kind": "Identifier", "span": {"start":27,"end":28}, "children": [],
+          "data": { "type": "Identifier", "name": "P" } },
+        { "kind": "FunctionType", "span": {"start":28,"end":37}, "children": [5,14], "data": null },
+        { "kind": "ParameterDeclaration", "span": {"start":33,"end":36}, "children": [15],
+          "data": { "type": "ParameterDecl", "name": "" } },
+        { "kind": "TypeSpecifier", "span": {"start":33,"end":36}, "children": [16], "data": null },
+        { "kind": "Identifier", "span": {"start":33,"end":36}, "children": [],
+          "data": { "type": "Identifier", "name": "int" } },
+        { "kind": "Identifier", "span": {"start":0,"end":5}, "children": [],
+          "data": { "type": "Identifier", "name": "const" } }
+    ],
+    "errors": []
+}"#;
+
+#[test]
+fn fnptr_cast_unsafe() {
+    let result = generate(FNPTR_CAST_AST);
+
+    let code = &result.code;
+    assert!(
+        code.contains("unsafe { core::mem::transmute::"),
+        "function-pointer cast must be an unsafe transmute: {code}"
+    );
+
+    compile_deny_warnings(code, "fnptr_cast");
+}

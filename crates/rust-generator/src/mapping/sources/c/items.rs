@@ -48,6 +48,7 @@ use crate::mapping::ir::{
     EnumVariant, Expr, IrIntKind, IrItem, IrType, IrUIntKind, Item, Spanned, StructField,
 };
 
+use super::expr::lower_expression;
 use super::stmt::{lower_block, lower_gotos_in_body};
 use super::types::TypeCtx;
 
@@ -72,6 +73,9 @@ pub(crate) fn lower_struct(ctx: &mut TypeCtx<'_>, idx: usize) -> Item {
 /// Lower `union Name { members }`. `Name` may be anonymous.
 pub(crate) fn lower_union(ctx: &mut TypeCtx<'_>, idx: usize) -> Item {
     let name = anon_or_named(ctx, idx, AnonKind::Union);
+    // Register the tag so `MemberExpr` resolving to it is recognised as a union
+    // access and gets the `unsafe` wrapper (codegen-map §3.7).
+    ctx.union_names.insert(name.clone());
     let members = lower_members(ctx, idx);
     Item {
         meta: ctx.meta(idx),
@@ -314,22 +318,15 @@ pub(crate) fn lower_variable(ctx: &mut TypeCtx<'_>, idx: usize) -> Item {
     }
 }
 
-/// Extract a constant initialiser expression. Only integer-literal initialisers
-/// are lowered in this task; anything else (calls, designated lists, complex
-/// expressions) is dropped so the emitter renders a safe default.
+/// Extract the initialiser expression. The initialiser is the first child that
+/// is not the declared type; string literals reach `literal.rs`, which resolves
+/// `StringContext` from this declaration (`char s[] = "hello"` → `Array`).
 fn lower_variable_init(ctx: &mut TypeCtx<'_>, idx: usize) -> Option<Expr> {
     for child in ctx.child_indices(idx) {
-        if ctx.node_kind(child) == NodeKind::IntegerLiteral {
-            if let Some(NodeData::IntegerLiteral { value, suffix }) = ctx.node_data(child) {
-                return Some(Expr {
-                    meta: ctx.meta(child),
-                    expr: IrExpr::IntegerLiteral {
-                        value: value.clone(),
-                        suffix: suffix.clone(),
-                    },
-                });
-            }
+        if ctx.is_type_kind(&ctx.node_kind(child)) {
+            continue;
         }
+        return lower_expression(ctx, child);
     }
     None
 }

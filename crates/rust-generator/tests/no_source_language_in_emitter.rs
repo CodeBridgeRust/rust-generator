@@ -19,15 +19,12 @@ const REQUIRED_FILES: &[&str] = &["mod.rs", "writer.rs", "indent.rs", "keywords.
 ///
 /// Each entry is a substring that would appear in a real dependency on the
 /// source-language layer.
-const FORBIDDEN: &[&str] = &[
-    "crate::ast",
-    "::ast::",
-    "mapping::sources",
-    "::sources::",
-];
+const FORBIDDEN: &[&str] = &["crate::ast", "::ast::", "mapping::sources", "::sources::"];
 
 fn emitter_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("emitter")
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("src")
+        .join("emitter")
 }
 
 /// Collect every `.rs` file under `dir` recursively.

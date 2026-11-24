@@ -392,7 +392,11 @@ impl RustGenerator {
                     node_kind: None,
                     hint: Some("Verify the AST JSON is well-formed".into()),
                 }];
-                return LowerOutcome::Early(Self::build_result(Self::borrow(input), &diagnostics, false));
+                return LowerOutcome::Early(Self::build_result(
+                    Self::borrow(input),
+                    &diagnostics,
+                    false,
+                ));
             }
             Err(GenerateError::SchemaValidation(msg)) => {
                 let diagnostics = vec![Diagnostic {
@@ -403,7 +407,11 @@ impl RustGenerator {
                     node_kind: None,
                     hint: Some("Check AST JSON against ast-schema.json v1.0".into()),
                 }];
-                return LowerOutcome::Early(Self::build_result(Self::borrow(input), &diagnostics, false));
+                return LowerOutcome::Early(Self::build_result(
+                    Self::borrow(input),
+                    &diagnostics,
+                    false,
+                ));
             }
             Err(e) => return LowerOutcome::Fatal(e),
         };
@@ -414,7 +422,8 @@ impl RustGenerator {
                 "AST 'version' is missing or empty".to_string(),
             ));
         }
-        if raw_info.language.is_none() || raw_info.language.as_ref().map_or(true, |l| l.is_empty()) {
+        if raw_info.language.is_none() || raw_info.language.as_ref().map_or(true, |l| l.is_empty())
+        {
             return LowerOutcome::Fatal(GenerateError::SchemaValidation(
                 "AST 'language' is missing or empty".to_string(),
             ));
@@ -435,7 +444,11 @@ impl RustGenerator {
         let version = raw_info.version.unwrap();
         let mut in_range = false;
         for s in supported {
-            if Self::ast_version_in_range(&version, s.min_ast_version.as_ref(), s.max_ast_version.as_ref().map(|v| &**v)) {
+            if Self::ast_version_in_range(
+                &version,
+                s.min_ast_version.as_ref(),
+                s.max_ast_version.as_ref().map(|v| &**v),
+            ) {
                 in_range = true;
                 // Minor version mismatch → Info diagnostic, continue
                 if Self::has_minor_mismatch(&version, s.min_ast_version.as_ref()) {
@@ -474,7 +487,11 @@ impl RustGenerator {
                     node_kind: None,
                     hint: Some("Check AST JSON against ast-schema.json v1.0".into()),
                 });
-                return LowerOutcome::Early(Self::build_result(Self::borrow(input), &diagnostics, false));
+                return LowerOutcome::Early(Self::build_result(
+                    Self::borrow(input),
+                    &diagnostics,
+                    false,
+                ));
             }
             Err(GenerateError::Deserialization(msg)) => {
                 diagnostics.push(Diagnostic {
@@ -485,7 +502,11 @@ impl RustGenerator {
                     node_kind: None,
                     hint: Some("Verify the AST JSON is well-formed".into()),
                 });
-                return LowerOutcome::Early(Self::build_result(Self::borrow(input), &diagnostics, false));
+                return LowerOutcome::Early(Self::build_result(
+                    Self::borrow(input),
+                    &diagnostics,
+                    false,
+                ));
             }
             Err(GenerateError::AstErrorsFailed(msg)) => {
                 diagnostics.push(Diagnostic {
@@ -494,11 +515,19 @@ impl RustGenerator {
                     message: msg,
                     span: None,
                     node_kind: None,
-                    hint: Some("Set ast_errors_fail_on_error = false to continue generation".into()),
+                    hint: Some(
+                        "Set ast_errors_fail_on_error = false to continue generation".into(),
+                    ),
                 });
-                return LowerOutcome::Early(Self::build_result(Self::borrow(input), &diagnostics, false));
+                return LowerOutcome::Early(Self::build_result(
+                    Self::borrow(input),
+                    &diagnostics,
+                    false,
+                ));
             }
-            Err(GenerateError::Internal(e)) => return LowerOutcome::Fatal(GenerateError::Internal(e)),
+            Err(GenerateError::Internal(e)) => {
+                return LowerOutcome::Fatal(GenerateError::Internal(e))
+            }
             Err(e) => return LowerOutcome::Fatal(e),
         };
 
@@ -562,20 +591,13 @@ impl RustGenerator {
     ///
     /// - Parsed as `MAJOR.MINOR` (semver-like, not full semver).
     /// - Major versions must match; minor is checked against range.
-    fn ast_version_in_range(
-        version: &str,
-        min_version: &str,
-        max_version: Option<&str>,
-    ) -> bool {
+    fn ast_version_in_range(version: &str, min_version: &str, max_version: Option<&str>) -> bool {
         let parse = |v: &str| -> Option<(u64, u64)> {
             let parts: Vec<&str> = v.split('.').collect();
             if parts.len() != 2 {
                 return None;
             }
-            Some((
-                parts[0].parse::<u64>().ok()?,
-                parts[1].parse::<u64>().ok()?,
-            ))
+            Some((parts[0].parse::<u64>().ok()?, parts[1].parse::<u64>().ok()?))
         };
 
         let (v_major, v_minor) = match parse(version) {
@@ -602,9 +624,7 @@ impl RustGenerator {
 
     /// Check if the minor version differs from the minimum supported minor.
     fn has_minor_mismatch(version: &str, min_version: &str) -> bool {
-        let parse = |v: &str| -> Option<u64> {
-            v.split('.').nth(1)?.parse().ok()
-        };
+        let parse = |v: &str| -> Option<u64> { v.split('.').nth(1)?.parse().ok() };
         match (parse(version), parse(min_version)) {
             (Some(v_minor), Some(min_minor)) => v_minor != min_minor,
             _ => false,
@@ -617,10 +637,16 @@ impl RustGenerator {
         diagnostics: &[Diagnostic],
         partial: bool,
     ) -> GenerateResult {
-        let status = if partial || diagnostics.iter().any(|d| d.severity == crate::error::Severity::Warning)
+        let status = if partial
+            || diagnostics
+                .iter()
+                .any(|d| d.severity == crate::error::Severity::Warning)
         {
             GenerationStatus::Partial
-        } else if diagnostics.iter().any(|d| d.severity == crate::error::Severity::Error) {
+        } else if diagnostics
+            .iter()
+            .any(|d| d.severity == crate::error::Severity::Error)
+        {
             GenerationStatus::Error
         } else {
             GenerationStatus::Success
@@ -663,7 +689,10 @@ impl RustGenerator {
 
         let status = if partial {
             GenerationStatus::Partial
-        } else if diagnostics.iter().any(|d| d.severity == crate::error::Severity::Error) {
+        } else if diagnostics
+            .iter()
+            .any(|d| d.severity == crate::error::Severity::Error)
+        {
             GenerationStatus::Error
         } else {
             GenerationStatus::Success

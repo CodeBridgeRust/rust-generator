@@ -40,6 +40,15 @@ pub const I_RESTRICT_IGNORED: &str = "I_RESTRICT_IGNORED";
 /// (`AnonStructN` / `AnonUnionN` / `AnonEnumN`) — info, docs/diagnostics.md §4.3.
 pub const I_ANON_TYPE_GENERATED: &str = "I_ANON_TYPE_GENERATED";
 
+/// A C escape that is invalid in Rust (`\a`, `\v`, `\?`) was converted to the
+/// Rust equivalent (`\a` → `\u{07}`, `\v` → `\u{0B}`, `\?` → `?`) — info,
+/// `docs/diagnostics.md` §4.3.
+pub const I_STRING_ESCAPE_CONVERTED: &str = "I_STRING_ESCAPE_CONVERTED";
+
+/// `StringContext` could not be resolved from the parent node and the emitter
+/// fell back to `c"..."` — info, `docs/diagnostics.md` §4.3.
+pub const I_STRING_CONTEXT_ASSUMED: &str = "I_STRING_CONTEXT_ASSUMED";
+
 /// Internal: panic caught at FFI boundary.
 pub const E_INTERNAL_PANIC: &str = "E_INTERNAL_PANIC";
 

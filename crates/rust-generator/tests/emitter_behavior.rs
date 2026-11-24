@@ -36,11 +36,17 @@ fn spanned(ty: IrType) -> Spanned {
 }
 
 fn stmt(s: IrStmt) -> Stmt {
-    Stmt { meta: meta(), stmt: s }
+    Stmt {
+        meta: meta(),
+        stmt: s,
+    }
 }
 
 fn expr(e: IrExpr) -> Expr {
-    Expr { meta: meta(), expr: e }
+    Expr {
+        meta: meta(),
+        expr: e,
+    }
 }
 
 fn int_expr(value: &str) -> Expr {
@@ -116,7 +122,10 @@ fn every_function_carries_extern_c_including_prototypes() {
 
     let out = emit(&module);
     assert!(out.contains("extern \"C\""), "{out}");
-    assert!(out.contains("fn proto() ;") || out.contains("fn proto();"), "{out}");
+    assert!(
+        out.contains("fn proto() ;") || out.contains("fn proto();"),
+        "{out}"
+    );
 }
 
 #[test]
