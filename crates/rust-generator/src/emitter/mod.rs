@@ -448,6 +448,12 @@ impl<'a> Emitter<'a> {
                     other => format!("{other}{target}"),
                 }
             }
+            // Dereference: `unsafe` is localised here — the IR marks the
+            // access, the emitter never spreads `unsafe` heuristically.
+            IrExpr::Deref { operand } => {
+                format!("unsafe {{ (*{}) }}", self.expr_to_string(operand))
+            }
+            IrExpr::Block { stmts } => self.inline_block(stmts),
             IrExpr::AssignmentExpr { op, left, right } => format!(
                 "{} {op} {}",
                 self.expr_to_string(left),
@@ -510,6 +516,61 @@ impl<'a> Emitter<'a> {
             ""
         };
         format!("b\"{body}{suffix}\"")
+    }
+
+    /// Render an `IrExpr::Block` as a one-line Rust block expression. The
+    /// final `IrStmt::Expression` is the block's tail value (rendered without
+    /// a semicolon).
+    fn inline_block(&self, stmts: &[Stmt]) -> String {
+        if stmts.is_empty() {
+            return "{}".to_string();
+        }
+        let parts: Vec<String> = stmts
+            .iter()
+            .enumerate()
+            .map(|(idx, stmt)| self.inline_stmt(stmt, idx + 1 == stmts.len()))
+            .collect();
+        format!("{{ {} }}", parts.join(" "))
+    }
+
+    /// Render one statement as a single line for use inside a block
+    /// expression. Statement shapes without an inline form go through the
+    /// line writer and have their lines folded together.
+    fn inline_stmt(&self, stmt: &Stmt, tail: bool) -> String {
+        match &stmt.stmt {
+            IrStmt::Let {
+                name,
+                mutable,
+                ty,
+                init,
+            } => {
+                let ident = self.sanitize(name);
+                let mutability = if *mutable { "mut " } else { "" };
+                let annotation = match ty {
+                    Some(t) => format!(": {}", self.type_to_string(t)),
+                    None => String::new(),
+                };
+                let value = match init {
+                    Some(e) => format!(" = {}", self.expr_to_string(e)),
+                    None => String::new(),
+                };
+                format!("let {mutability}{ident}{annotation}{value};")
+            }
+            IrStmt::Expression(expr) if tail => self.expr_to_string(expr),
+            _ => {
+                let mut buf: Vec<u8> = Vec::new();
+                {
+                    let mut sub = CodeWriter::new(&mut buf, 0);
+                    self.emit_stmt(&mut sub, stmt);
+                }
+                String::from_utf8_lossy(&buf)
+                    .lines()
+                    .map(|line| line.trim())
+                    .filter(|line| !line.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            }
+        }
     }
 
     // -- types --------------------------------------------------------------

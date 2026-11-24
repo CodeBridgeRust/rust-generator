@@ -2,6 +2,7 @@
 
 use super::literal::IrStringLiteral;
 use super::meta::IrNodeMeta;
+use super::stmt::Stmt;
 use super::types::IrType;
 
 /// A Rust wrapper for expressions with diagnostics metadata.
@@ -58,11 +59,32 @@ pub enum IrExpr {
         right: Box<Expr>,
     },
 
-    /// `op a` or `a op` (postfix increment/decrement).
+    /// `op a` or `a op` (postfix increment / decrement).
     UnaryExpr {
-        /// The operator (`+`, `-`, `!`, `~`, `*` (dereference), `&` (address-of), `++`, `--`).
+        /// The operator (`+`, `-`, `!`, `~`, `&` (address-of), `++`, `--`).
         op: String,
         operand: Box<Expr>,
+    },
+
+    /// `*p` — pointer dereference.
+    ///
+    /// Lowering routes the C dereference operator here (never `UnaryExpr`),
+    /// and the emitter localises `unsafe` around it: `unsafe { (*p) }`
+    /// (`docs/codegen-map.md` §3.7 — deref is always `unsafe` in Strict).
+    Deref {
+        /// The pointer operand.
+        operand: Box<Expr>,
+    },
+
+    /// A Rust block expression `{ …stmts }` used as a value.
+    ///
+    /// Lowering builds this for C increment / decrement in value position —
+    /// the `{ let __t = x; x += 1; __t }` (postfix) and `{ x += 1; x }`
+    /// (prefix) idioms. The last statement may be a tail expression.
+    Block {
+        /// The block's statements; the final `IrStmt::Expression` renders as
+        /// the block's tail value.
+        stmts: Vec<Stmt>,
     },
 
     /// `a = b`, `a += b`, etc.

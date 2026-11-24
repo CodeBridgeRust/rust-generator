@@ -8,6 +8,7 @@
 //! lowering tasks and are skipped here, so the pipeline keeps producing a
 //! valid — possibly empty — `IrModule` for them.
 
+mod expr;
 mod items;
 mod stmt;
 mod types;

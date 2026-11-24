@@ -187,7 +187,7 @@ pub(crate) fn lower_stmt(ctx: &mut TypeCtx<'_>, idx: usize) -> Option<Stmt> {
             let expr = ctx
                 .child_indices(idx)
                 .first()
-                .and_then(|&c| lower_expr(ctx, c))?;
+                .and_then(|&c| lower_expr_stmt(ctx, c))?;
             IrStmt::Expression(expr)
         }
 
@@ -268,7 +268,7 @@ fn lower_for(ctx: &mut TypeCtx<'_>, idx: usize) -> Option<Stmt> {
         None => Vec::new(),
     };
     if let Some(step) = step_c {
-        if let Some(expr) = lower_expr(ctx, step) {
+        if let Some(expr) = lower_expr_stmt(ctx, step) {
             while_body.push(Stmt {
                 meta: ctx.meta(step),
                 stmt: IrStmt::Expression(expr),
@@ -1087,89 +1087,19 @@ fn not_truthy(ctx: &mut TypeCtx<'_>, idx: usize) -> Expr {
 }
 
 // ---------------------------------------------------------------------------
-// Expression lowering (subset required by the statement constructs)
+// Expression lowering (delegates to the dedicated expression task)
 // ---------------------------------------------------------------------------
 
-/// Lower an expression node. Only the forms a statement header / condition can
-/// carry are translated here; everything else becomes `W_UNSUPPORTED_CONSTRUCT`
-/// and is lowered by the dedicated expression task.
+/// Lower an expression node through the full expression lowering in
+/// `expr.rs` (value position).
 fn lower_expr(ctx: &mut TypeCtx<'_>, idx: usize) -> Option<Expr> {
-    let meta = ctx.meta(idx);
-    let expr = match ctx.node_kind(idx) {
-        NodeKind::Identifier => match ctx.node_data(idx) {
-            Some(NodeData::Identifier { name }) => IrExpr::Identifier { name: name.clone() },
-            _ => return unsupported_expr(ctx, idx, "identifier has no name"),
-        },
-        NodeKind::IntegerLiteral => match ctx.node_data(idx) {
-            Some(NodeData::IntegerLiteral { value, suffix }) => IrExpr::IntegerLiteral {
-                value: value.clone(),
-                suffix: suffix.clone(),
-            },
-            _ => return unsupported_expr(ctx, idx, "integer literal has no value"),
-        },
-        NodeKind::FloatLiteral => match ctx.node_data(idx) {
-            Some(NodeData::FloatLiteral { value, suffix }) => IrExpr::FloatLiteral {
-                value: value.clone(),
-                suffix: suffix.clone(),
-            },
-            _ => return unsupported_expr(ctx, idx, "float literal has no value"),
-        },
-        NodeKind::ParenExpr => {
-            // Transparent wrapper: lower the single operand (parenthesised
-            // grouping is recovered by the emitter from IR precedence).
-            return match ctx.child_indices(idx).first() {
-                Some(&c) => lower_expr(ctx, c),
-                None => unsupported_expr(ctx, idx, "parenthesised expression is empty"),
-            };
-        }
-        NodeKind::BinaryExpr => {
-            let op = match ctx.node_data(idx) {
-                Some(NodeData::BinaryExpr { op }) => op.clone(),
-                _ => return unsupported_expr(ctx, idx, "binary expression has no operator"),
-            };
-            let kids = ctx.child_indices(idx);
-            if kids.len() != 2 {
-                return unsupported_expr(ctx, idx, "binary expression needs two operands");
-            }
-            let left = Box::new(lower_expr(ctx, kids[0])?);
-            let right = Box::new(lower_expr(ctx, kids[1])?);
-            IrExpr::BinaryExpr { op, left, right }
-        }
-        NodeKind::UnaryExpr => {
-            let op = match ctx.node_data(idx) {
-                Some(NodeData::UnaryExpr { op, .. }) => op.clone(),
-                _ => return unsupported_expr(ctx, idx, "unary expression has no operator"),
-            };
-            let kids = ctx.child_indices(idx);
-            if kids.len() != 1 {
-                return unsupported_expr(ctx, idx, "unary expression needs one operand");
-            }
-            let operand = Box::new(lower_expr(ctx, kids[0])?);
-            IrExpr::UnaryExpr { op, operand }
-        }
-        NodeKind::AssignmentExpr => {
-            let op = match ctx.node_data(idx) {
-                Some(NodeData::AssignmentExpr { op }) => op.clone(),
-                _ => return unsupported_expr(ctx, idx, "assignment has no operator"),
-            };
-            let kids = ctx.child_indices(idx);
-            if kids.len() != 2 {
-                return unsupported_expr(ctx, idx, "assignment needs left and right operands");
-            }
-            let left = Box::new(lower_expr(ctx, kids[0])?);
-            let right = Box::new(lower_expr(ctx, kids[1])?);
-            IrExpr::AssignmentExpr { op, left, right }
-        }
-        other => {
-            return unsupported_expr(
-                ctx,
-                idx,
-                &format!("expression {other:?} is lowered in a later task"),
-            );
-        }
-    };
+    super::expr::lower_expression(ctx, idx)
+}
 
-    Some(Expr { meta, expr })
+/// Lower an expression whose value is discarded (`ExpressionStatement`,
+/// `for`-step): `x++` collapses to the plain `x += 1` form there.
+fn lower_expr_stmt(ctx: &mut TypeCtx<'_>, idx: usize) -> Option<Expr> {
+    super::expr::lower_expression_statement(ctx, idx)
 }
 
 // ---------------------------------------------------------------------------
@@ -1243,17 +1173,6 @@ fn is_stmt_kind(kind: NodeKind) -> bool {
 /// Record a `W_UNSUPPORTED_CONSTRUCT` diagnostic and yield `None` so the caller
 /// drops the construct.
 fn unsupported(ctx: &mut TypeCtx<'_>, idx: usize, message: &str) -> Option<Stmt> {
-    ctx.push_diag(
-        Severity::Warning,
-        W_UNSUPPORTED_CONSTRUCT,
-        message.to_string(),
-        idx,
-    );
-    None
-}
-
-/// Expression-context twin of [`unsupported`].
-fn unsupported_expr(ctx: &mut TypeCtx<'_>, idx: usize, message: &str) -> Option<Expr> {
     ctx.push_diag(
         Severity::Warning,
         W_UNSUPPORTED_CONSTRUCT,

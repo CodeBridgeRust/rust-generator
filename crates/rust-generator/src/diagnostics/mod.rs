@@ -78,3 +78,12 @@ pub const I_SWITCH_FALLTHROUGH_TRANSLATED: &str = "I_SWITCH_FALLTHROUGH_TRANSLAT
 /// `goto` / labels translated to the function-local `__state` state machine
 /// (info, ТЗ §13.13, docs/codegen-map.md §3.6).
 pub const I_GOTO_TRANSLATED_STATE_MACHINE: &str = "I_GOTO_TRANSLATED_STATE_MACHINE";
+
+/// Signed integer arithmetic where C overflow UB and Rust panic / wrap
+/// semantics diverge (warning, docs/diagnostics.md, ТЗ §13.7).
+pub const W_SEMANTIC_LOSS_SIGNED_OVERFLOW: &str = "W_SEMANTIC_LOSS_SIGNED_OVERFLOW";
+
+/// A C identifier collided with a Rust keyword and got the configured
+/// keyword suffix (`match` → `match_`) — info, docs/diagnostics.md
+/// (formerly `W_KEYWORD_RENAMED`).
+pub const I_KEYWORD_RENAMED: &str = "I_KEYWORD_RENAMED";

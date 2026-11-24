@@ -55,6 +55,12 @@ pub(crate) struct TypeCtx<'a> {
     /// Typedef name → fully-resolved aliased type (inserted in declaration
     /// order, so chains resolve forward).
     pub typedefs: BTreeMap<String, IrType>,
+    /// Declared variable / parameter name → lowered type (globals and the
+    /// current function's parameters, registered in declaration order).
+    /// Expression lowering consults it for operand signedness
+    /// (`W_SEMANTIC_LOSS_SIGNED_OVERFLOW`) — an absent entry simply means
+    /// "type unknown".
+    pub(crate) var_types: BTreeMap<String, IrType>,
     /// Deterministic per-`lower()`-run counters used to name anonymous
     /// `struct` / `union` / `enum` tags (`AnonStruct1`, `AnonUnion1`, …).
     pub anon_struct: u32,
@@ -73,6 +79,7 @@ impl<'a> TypeCtx<'a> {
             config,
             diagnostics,
             typedefs: BTreeMap::new(),
+            var_types: BTreeMap::new(),
             anon_struct: 0,
             anon_union: 0,
             anon_enum: 0,

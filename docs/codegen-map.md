@@ -529,7 +529,7 @@
 - **IR:** `IrExpr::Ident { name }` (или `IrType::Named` в type-контексте).
 - **Rust:** `name` после keyword-suffixing (`preserve_c_names = true`, `keyword_suffix = "_"`).
 - **Условия:**
-  - Rust-keyword (`match`, `type`, `fn`, …) → `match_`, `type_`; `W_KEYWORD_RENAMED` (info).
+  - Rust-keyword (`match`, `type`, `fn`, …) → `match_`, `type_`; `I_KEYWORD_RENAMED` (info).
   - Коллизии с генерируемыми именами (`__state`, `AnonStructN`) — суффикс `_c` при необходимости.
 - **Тесты:** snapshot `ident_simple`, `ident_keyword`; proptest `identifier_escaping`.
 

@@ -294,6 +294,10 @@ pub(crate) fn lower_variable(ctx: &mut TypeCtx<'_>, idx: usize) -> Item {
 
     if name.is_empty() {
         name = format!("anon_var_{}", ctx.meta(idx).ast_span.start);
+    } else {
+        // Register the global's type so expression lowering can decide
+        // operand signedness for the overflow warning.
+        ctx.var_types.insert(name.clone(), ty.clone());
     }
 
     Item {
@@ -372,9 +376,22 @@ pub(crate) fn lower_function(ctx: &mut TypeCtx<'_>, idx: usize) -> Item {
         .collect();
     let params: Vec<Spanned> = param_idxs
         .into_iter()
-        .map(|c| Spanned {
-            meta: ctx.meta(c),
-            ty: ctx.lower_declaration_type(c),
+        .map(|c| {
+            let name = match ctx.node_data(c) {
+                Some(NodeData::ParameterDecl { name }) => name.clone(),
+                _ => String::new(),
+            };
+            let ty = ctx.lower_declaration_type(c);
+            if !name.is_empty() {
+                // Register parameter types (last declaration wins) so the
+                // expression stage can read operand signedness. This is a
+                // flat heuristic — MVP has no scope tracking.
+                ctx.var_types.insert(name, ty.clone());
+            }
+            Spanned {
+                meta: ctx.meta(c),
+                ty,
+            }
         })
         .collect();
 
