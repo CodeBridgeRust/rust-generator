@@ -32,6 +32,9 @@ pub enum LoweringError {
     UnknownLanguage { language: String },
     /// An error inside a particular lowering implementation.
     Internal(String),
+    /// `behavior.ast_errors_fail_on_error = true` and `ast.errors[]` contains
+    /// `count` upstream `error` entries (`docs/diagnostics.md` §4.1).
+    AstErrorsFatal { count: usize },
 }
 
 impl std::fmt::Display for LoweringError {
@@ -41,6 +44,10 @@ impl std::fmt::Display for LoweringError {
                 write!(f, "Unknown source language: {language}")
             }
             Self::Internal(msg) => write!(f, "Lowering error: {msg}"),
+            Self::AstErrorsFatal { count } => write!(
+                f,
+                "{count} upstream error(s) in ast.errors[] and ast_errors_fail_on_error is true"
+            ),
         }
     }
 }
@@ -48,8 +55,13 @@ impl std::fmt::Display for LoweringError {
 impl std::error::Error for LoweringError {}
 
 impl From<LoweringError> for GenerateError {
-    fn from(err: LoweringError) -> Self {
-        GenerateError::Internal(err.to_string())
+    fn from(err: LoweringError) -> GenerateError {
+        match err {
+            LoweringError::AstErrorsFatal { count } => {
+                GenerateError::AstErrorsFailed(format!("{count} upstream error(s)"))
+            }
+            other => GenerateError::Internal(other.to_string()),
+        }
     }
 }
 
@@ -200,8 +212,10 @@ mod tests {
                 language: "c".into(),
                 ast_version: "1.0".into(),
                 nodes: Vec::new(),
+                errors: Vec::new(),
             },
             error_count: 0,
+            errors: Vec::new(),
             node_index: std::collections::HashMap::new(),
             kind_data: Vec::new(),
         };

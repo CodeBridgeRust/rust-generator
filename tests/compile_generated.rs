@@ -415,3 +415,63 @@ fn fnptr_cast_unsafe() {
 
     compile_deny_warnings(code, "fnptr_cast");
 }
+
+// ---------------------------------------------------------------------------
+// Task 6.1 — prototype and ErrorNode output must compile
+// ---------------------------------------------------------------------------
+
+/// `int add(int a);` — prototype (no `CompoundStatement` child).
+const PROTOTYPE_AST: &str = r#"{
+    "version": "1.0", "language": "c", "source_length": 60, "root": 0,
+    "nodes": [
+        { "kind": "TranslationUnit", "span": {"start":0,"end":30}, "children": [1], "data": null },
+        { "kind": "FunctionDefinition", "span": {"start":0,"end":29}, "children": [2,3],
+          "data": { "type": "FunctionDef", "name": "add", "storage_class": "" } },
+        { "kind": "ParameterDeclaration", "span": {"start":10,"end":15}, "children": [4],
+          "data": { "type": "ParameterDecl", "name": "a" } },
+        { "kind": "TypeSpecifier", "span": {"start":4,"end":7}, "children": [5], "data": null },
+        { "kind": "TypeSpecifier", "span": {"start":10,"end":13}, "children": [6], "data": null },
+        { "kind": "Identifier", "span": {"start":4,"end":7}, "children": [],
+          "data": { "type": "Identifier", "name": "int" } },
+        { "kind": "Identifier", "span": {"start":10,"end":13}, "children": [],
+          "data": { "type": "Identifier", "name": "int" } }
+    ],
+    "errors": []
+}"#;
+
+#[test]
+fn prototype_compiles() {
+    let result = generate(PROTOTYPE_AST);
+    assert_eq!(result.code, "extern \"C\" {\n    pub fn add(_: i32) -> i32;\n}\n");
+    compile_deny_warnings(&result.code, "prototype");
+}
+
+/// An `ErrorNode` whose children are skipped: the file is a single comment.
+const ERROR_NODE_AST: &str = r#"{
+    "version": "1.0", "language": "c", "source_length": 60, "root": 0,
+    "nodes": [
+        { "kind": "TranslationUnit", "span": {"start":0,"end":30}, "children": [1], "data": null },
+        { "kind": "ErrorNode", "span": {"start":0,"end":20}, "children": [2], "data": { "type": "ErrorNode", "error_index": 0 } },
+        { "kind": "Identifier", "span": {"start":10,"end":15}, "children": [],
+          "data": { "type": "Identifier", "name": "broken" } }
+    ],
+    "errors": [
+        { "code": "E_SYNTAX_EXPECTED_SEMICOLON", "message": "expected ';' before '}'",
+          "span": {"start":0,"end":20}, "severity": "warning" }
+    ]
+}"#;
+
+#[test]
+fn error_node_comment_compiles() {
+    let mut cfg = GeneratorConfig::default();
+    cfg.behavior.embed_diagnostics_as_comments = true;
+    let result = create_generator(cfg.clone())
+        .generate(GenerateInput {
+            ast_json: ERROR_NODE_AST,
+            config: cfg,
+        })
+        .expect("pipeline must not error");
+
+    assert_eq!(result.code, "// WARNING: expected ';' before '}'\n");
+    compile_deny_warnings(&result.code, "error_node");
+}

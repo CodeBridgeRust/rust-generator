@@ -120,4 +120,9 @@ pub struct Node {
     /// All nodes in the AST. The root node is always at index 0.
     #[serde(default)]
     pub nodes: Vec<RawNode>,
+
+    /// Diagnostics collected by the upstream parser. `ErrorNode.data.error_index`
+    /// is an index into this array (`docs/ast-schema.json` `$defs.Error`).
+    #[serde(default)]
+    pub errors: Vec<super::error::AstError>,
 }

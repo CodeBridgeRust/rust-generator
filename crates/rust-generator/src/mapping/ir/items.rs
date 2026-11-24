@@ -33,6 +33,19 @@ pub enum IrItem {
         storage_class: String,
     },
 
+    /// Function prototype (ТЗ §5.7 heuristic: `FunctionDefinition` without a
+    /// `CompoundStatement` child) — rendered inside an `extern "C"` block.
+    ExternFnDecl {
+        /// ABI of the declaration; always `"C"` for the C lowering branch.
+        abi: &'static str,
+        /// The function name.
+        name: String,
+        /// The return type (may be `IrType::Void`).
+        ret: Spanned,
+        /// Parameter declarations (each carries a span for diagnostics).
+        params: Vec<Spanned>,
+    },
+
     /// `typedef Name Type;` — type alias.
     Typedef {
         /// The typedef name (what it's called in C).
@@ -83,6 +96,14 @@ pub enum IrItem {
         init: Option<Expr>,
         /// Storage class: `static`, `extern`, `auto`, `register`, `_Thread_local`, etc.
         storage_class: String,
+    },
+
+    /// A comment-only item: an `ErrorNode`, an untranslated preprocessor
+    /// directive, or a TODO placeholder. The emitter renders `text` as a
+    /// single `//` line.
+    Comment {
+        /// Comment body without the leading `//`.
+        text: String,
     },
 }
 

@@ -13,6 +13,7 @@ use std::fmt;
 pub enum Severity {
     Error,
     Warning,
+    Note,
     Info,
 }
 
@@ -43,6 +44,11 @@ pub struct Diagnostic {
     pub node_kind: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
+    /// Origin of the diagnostic: `None` — the generator itself;
+    /// `Some("c-parser")` — pass-through from `ast.errors[]`
+    /// (`docs/diagnostics.md` §2.1).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
 }
 
 // ---------------------------------------------------------------------------

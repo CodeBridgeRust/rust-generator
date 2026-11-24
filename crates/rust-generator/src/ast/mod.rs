@@ -6,10 +6,12 @@
 //!    `NodeKind::try_from` (discriminator map) and `NodeData` validation.
 
 mod deser;
+mod error;
 mod node;
 mod node_data;
 mod node_kind;
 
+pub use error::{severity_from_str, AstError};
 pub use node::*;
 pub use node::{NodeId, Span};
 pub use node_data::NodeData;

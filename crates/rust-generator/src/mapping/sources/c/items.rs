@@ -339,11 +339,12 @@ fn lower_variable_init(ctx: &mut TypeCtx<'_>, idx: usize) -> Option<Expr> {
 ///
 /// The prototype / definition split follows the ТЗ §5.7 heuristic: a
 /// `CompoundStatement` child marks a full definition (its children become the
-/// function body); without one the item is a prototype and `body` is `None`,
-/// so the emitter renders it inside an `extern "C"` block (`docs/codegen-map.md`
-/// §3.2). The return type is the first explicit type subtree among the children
-/// that is not a parameter, the body, or the declarator's own name — its absence
-/// means `void` (a `void` return emits no `-> ()` arrow).
+/// function body); without one the item is a prototype and becomes
+/// `IrItem::ExternFnDecl`, which the emitter renders inside an `extern "C"`
+/// block (`docs/codegen-map.md` §3.2). The return type is the first explicit
+/// type subtree among the children that is not a parameter, the body, or the
+/// declarator's own name — its absence means `void` (a `void` return emits no
+/// `-> ()` arrow).
 pub(crate) fn lower_function(ctx: &mut TypeCtx<'_>, idx: usize) -> Item {
     let (name, storage_class) = match ctx.node_data(idx) {
         Some(NodeData::FunctionDef {
@@ -399,6 +400,25 @@ pub(crate) fn lower_function(ctx: &mut TypeCtx<'_>, idx: usize) -> Item {
         .find(|&&c| is_return_type_kind(ctx, c, &name))
         .map(|&c| ctx.lower_type(c))
         .unwrap_or(IrType::Void);
+
+    // ТЗ §5.7: a `FunctionDefinition` with no `CompoundStatement` child is a
+    // prototype, not a definition → `IrItem::ExternFnDecl` (the emitter renders
+    // it inside an `extern "C"` block, `docs/codegen-map.md` §3.2). The storage
+    // class carries no meaning there: the linkage is already `extern "C"`.
+    if body_idx.is_none() {
+        return Item {
+            meta: ctx.meta(idx),
+            item: IrItem::ExternFnDecl {
+                abi: "C",
+                name,
+                ret: Spanned {
+                    meta: ctx.meta(idx),
+                    ty: ret_ty,
+                },
+                params,
+            },
+        };
+    }
 
     // goto / labels anywhere in the body are rewritten into the function-local
     // `__state` state machine here — inside `IrFn.body`, never at module level

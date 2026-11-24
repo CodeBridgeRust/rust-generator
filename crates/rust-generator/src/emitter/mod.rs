@@ -89,6 +89,13 @@ impl<'a> Emitter<'a> {
                 body,
                 storage_class,
             } => self.emit_function(w, name, ret, params, body.as_deref(), storage_class),
+            IrItem::ExternFnDecl {
+                abi,
+                name,
+                ret,
+                params,
+            } => self.emit_extern_fn_decl(w, abi, name, ret, params),
+            IrItem::Comment { text } => w.write_comment(text),
             IrItem::Typedef { name, aliased } => {
                 let ident = self.sanitize(name);
                 let ty = self.type_to_string(&aliased.ty);
@@ -138,11 +145,7 @@ impl<'a> Emitter<'a> {
         let body = match body {
             Some(body) => body,
             None => {
-                w.write_line("extern \"C\" {");
-                w.indent();
-                w.write_line(&format!("fn {ident}({args}){arrow};"));
-                w.dedent();
-                w.write_line("}");
+                self.emit_extern_fn_decl(w, "C", name, ret, params);
                 return;
             }
         };
@@ -164,6 +167,31 @@ impl<'a> Emitter<'a> {
             w.write_line("let mut __state: i32 = 0;");
         }
         self.emit_stmts(w, body);
+        w.dedent();
+        w.write_line("}");
+    }
+
+    /// Prototype rendering: `extern "C" { pub fn name(args) -> R; }`
+    /// (`docs/codegen-map.md` §3.2, ТЗ §5.7). A `void` return omits the arrow.
+    fn emit_extern_fn_decl(
+        &self,
+        w: &mut CodeWriter<'_>,
+        abi: &str,
+        name: &str,
+        ret: &Spanned,
+        params: &[Spanned],
+    ) {
+        let ident = self.sanitize(name);
+        let args = params
+            .iter()
+            .map(|p| format!("_: {}", self.type_to_string(&p.ty)))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let arrow = return_arrow(&ret.ty, self);
+
+        w.write_line(&format!("extern \"{abi}\" {{"));
+        w.indent();
+        w.write_line(&format!("{}fn {ident}({args}){arrow};", self.vis()));
         w.dedent();
         w.write_line("}");
     }

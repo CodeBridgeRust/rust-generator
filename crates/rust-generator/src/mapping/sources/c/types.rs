@@ -48,8 +48,7 @@ pub const MAX_TYPEDEF_DEPTH: usize = 64;
 
 /// Lowering state shared by every type translation in one `lower()` run.
 pub(crate) struct TypeCtx<'a> {
-    ast: &'a ParsedAst,
-    #[allow(dead_code)]
+    pub(crate) ast: &'a ParsedAst,
     pub(crate) config: &'a GeneratorConfig,
     pub(crate) diagnostics: &'a mut Vec<Diagnostic>,
     /// Typedef name → fully-resolved aliased type (inserted in declaration
@@ -181,6 +180,7 @@ impl<'a> TypeCtx<'a> {
             span: Some(self.node_span(idx)),
             node_kind: Some(format!("{:?}", self.node_kind(idx))),
             hint,
+            source: None,
         });
     }
 

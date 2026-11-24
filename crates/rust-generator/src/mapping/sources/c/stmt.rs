@@ -56,6 +56,7 @@ use crate::mapping::ir::expr::IrExpr;
 use crate::mapping::ir::stmt::IrStmt;
 use crate::mapping::ir::{Expr, IrNodeMeta, IrType, IrUIntKind, MatchArm, MatchPattern, Stmt};
 
+use super::error_node::lower_error_node_stmt;
 use super::types::TypeCtx;
 
 // ---------------------------------------------------------------------------
@@ -192,6 +193,11 @@ pub(crate) fn lower_stmt(ctx: &mut TypeCtx<'_>, idx: usize) -> Option<Stmt> {
         }
 
         NodeKind::NullStatement => return None,
+
+        // `ErrorNode` in statement position: the pass-through diagnostic is
+        // recorded and its `children` are never walked (ТЗ §13.17). The IR has
+        // no comment statement, so no statement is produced.
+        NodeKind::ErrorNode => return lower_error_node_stmt(ctx, idx),
 
         other => {
             return unsupported(

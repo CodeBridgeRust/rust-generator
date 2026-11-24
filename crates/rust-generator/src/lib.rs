@@ -391,6 +391,7 @@ impl RustGenerator {
                     span: None,
                     node_kind: None,
                     hint: Some("Verify the AST JSON is well-formed".into()),
+                    source: None,
                 }];
                 return LowerOutcome::Early(Self::build_result(
                     Self::borrow(input),
@@ -406,6 +407,7 @@ impl RustGenerator {
                     span: None,
                     node_kind: None,
                     hint: Some("Check AST JSON against ast-schema.json v1.0".into()),
+                    source: None,
                 }];
                 return LowerOutcome::Early(Self::build_result(
                     Self::borrow(input),
@@ -463,6 +465,7 @@ impl RustGenerator {
                         span: None,
                         node_kind: None,
                         hint: Some("Upgrade the parser to produce a matching AST version".into()),
+                        source: None,
                     });
                 }
                 break;
@@ -486,6 +489,7 @@ impl RustGenerator {
                     span: None,
                     node_kind: None,
                     hint: Some("Check AST JSON against ast-schema.json v1.0".into()),
+                    source: None,
                 });
                 return LowerOutcome::Early(Self::build_result(
                     Self::borrow(input),
@@ -501,6 +505,7 @@ impl RustGenerator {
                     span: None,
                     node_kind: None,
                     hint: Some("Verify the AST JSON is well-formed".into()),
+                    source: None,
                 });
                 return LowerOutcome::Early(Self::build_result(
                     Self::borrow(input),
@@ -518,6 +523,7 @@ impl RustGenerator {
                     hint: Some(
                         "Set ast_errors_fail_on_error = false to continue generation".into(),
                     ),
+                    source: None,
                 });
                 return LowerOutcome::Early(Self::build_result(
                     Self::borrow(input),
@@ -544,7 +550,9 @@ impl RustGenerator {
 
         let ir_module = match lowering.lower(&parsed, &input.config, &mut diagnostics) {
             Ok(m) => m,
-            Err(e) => return LowerOutcome::Fatal(GenerateError::Internal(e.to_string())),
+            // `AstErrorsFatal` keeps its own error variant so the caller can
+            // still tell a fail-on-error run from an internal lowering bug.
+            Err(e) => return LowerOutcome::Fatal(GenerateError::from(e)),
         };
 
         LowerOutcome::Lowered {

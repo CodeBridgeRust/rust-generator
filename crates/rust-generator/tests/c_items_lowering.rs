@@ -294,3 +294,46 @@ fn variable_const() {
     // After the warning the declaration is lowered as a plain file-scope global.
     assert_eq!(result.code, "pub static mut x: i32 = 0;\n", "snapshot");
 }
+
+// ---------------------------------------------------------------------------
+// prototype_heuristic
+// ---------------------------------------------------------------------------
+
+/// `int add(int a);` and `void log(void);` — `FunctionDefinition` nodes with no
+/// `CompoundStatement` child (ТЗ §5.7 heuristic) → `IrItem::ExternFnDecl`.
+const PROTOTYPE_AST: &str = r#"{
+    "version": "1.0", "language": "c", "source_length": 120, "root": 0,
+    "nodes": [
+        { "kind": "TranslationUnit", "span": {"start":0,"end":60}, "children": [1,2], "data": null },
+        { "kind": "FunctionDefinition", "span": {"start":0,"end":30}, "children": [3,4],
+          "data": { "type": "FunctionDef", "name": "add", "storage_class": "" } },
+        { "kind": "FunctionDefinition", "span": {"start":30,"end":60}, "children": [5],
+          "data": { "type": "FunctionDef", "name": "log", "storage_class": "" } },
+        { "kind": "ParameterDeclaration", "span": {"start":10,"end":15}, "children": [6],
+          "data": { "type": "ParameterDecl", "name": "a" } },
+        { "kind": "TypeSpecifier", "span": {"start":4,"end":7}, "children": [7], "data": null },
+        { "kind": "TypeSpecifier", "span": {"start":35,"end":38}, "children": [8], "data": null },
+        { "kind": "TypeSpecifier", "span": {"start":10,"end":13}, "children": [9], "data": null },
+        { "kind": "Identifier", "span": {"start":4,"end":7}, "children": [],
+          "data": { "type": "Identifier", "name": "int" } },
+        { "kind": "Identifier", "span": {"start":35,"end":38}, "children": [],
+          "data": { "type": "Identifier", "name": "void" } },
+        { "kind": "Identifier", "span": {"start":10,"end":13}, "children": [],
+          "data": { "type": "Identifier", "name": "int" } }
+    ],
+    "errors": []
+}"#;
+
+#[test]
+fn prototype_heuristic() {
+    let result = generate(PROTOTYPE_AST);
+
+    assert_eq!(result.status, GenerationStatus::Success);
+    assert!(result.diagnostics.is_empty());
+    assert_eq!(
+        result.code,
+        "extern \"C\" {\n    pub fn add(_: i32) -> i32;\n}\n\n\
+         extern \"C\" {\n    pub fn log();\n}\n",
+        "a prototype becomes an extern \"C\" declaration; void emits no `-> ()`"
+    );
+}

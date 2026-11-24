@@ -20,7 +20,7 @@ pub mod validation;
 
 use std::collections::HashMap;
 
-use crate::ast::{Node, NodeData, NodeId, NodeKind};
+use crate::ast::{AstError, Node, NodeData, NodeId, NodeKind};
 pub use crate::error::AstInfo;
 use crate::error::{AstInfo as PublicAstInfo, GenerateError};
 pub use ast_info::build_ast_info;
@@ -46,6 +46,9 @@ pub struct ParsedAst {
     pub node: Node,
     /// Number of errors in `ast.errors`.
     pub error_count: usize,
+    /// `ast.errors[]` — the upstream parser's diagnostics, in array order.
+    /// `ErrorNode.data.error_index` indexes into this slice.
+    pub errors: Vec<AstError>,
     /// Node index: `NodeId` → position in `nodes` array.
     pub node_index: HashMap<NodeId, usize>,
     /// Each node's (NodeKind, Option<NodeData}) after step-2 deserialization.
@@ -83,8 +86,9 @@ pub fn parse_and_validate(json: &str) -> Result<ParsedAst, GenerateError> {
         GenerateError::SchemaValidation("Missing source_length in AST JSON".to_string())
     })?;
 
-    // Extract errors length
-    let errors_len = extract_errors_len(json).unwrap_or(0);
+    // `ast.errors[]` is deserialized with the root, so the `error_index`
+    // validation and the pass-through mapping share one source of truth.
+    let errors_len = node.errors.len();
 
     // Stage 5: Domain-level validation
     validate_spans(&node.nodes, source_length)?;
@@ -110,11 +114,13 @@ pub fn parse_and_validate(json: &str) -> Result<ParsedAst, GenerateError> {
     );
 
     let node_index = build_node_index(node.nodes.len());
+    let errors = node.errors.clone();
 
     Ok(ParsedAst {
         info,
         node,
         error_count: errors_len,
+        errors,
         node_index,
         kind_data,
     })
@@ -167,12 +173,4 @@ fn extract_root(json: &str) -> u32 {
         Some(v) => v.try_into().ok().unwrap_or(0),
         None => 0,
     }
-}
-
-/// Extract the number of errors from `errors` array.
-fn extract_errors_len(json: &str) -> Option<usize> {
-    let value: serde_json::Value = serde_json::from_str(json).ok()?;
-    let obj = value.as_object()?;
-    let arr = obj.get("errors")?.as_array()?;
-    Some(arr.len())
 }
