@@ -442,7 +442,10 @@ const PROTOTYPE_AST: &str = r#"{
 #[test]
 fn prototype_compiles() {
     let result = generate(PROTOTYPE_AST);
-    assert_eq!(result.code, "extern \"C\" {\n    pub fn add(_: i32) -> i32;\n}\n");
+    assert_eq!(
+        result.code,
+        "extern \"C\" {\n    pub fn add(_: i32) -> i32;\n}\n"
+    );
     compile_deny_warnings(&result.code, "prototype");
 }
 
@@ -474,4 +477,49 @@ fn error_node_comment_compiles() {
 
     assert_eq!(result.code, "// WARNING: expected ';' before '}'\n");
     compile_deny_warnings(&result.code, "error_node");
+}
+
+/// `#include <stdio.h>` followed by `#ifdef HAS_X struct Point { int x; };`
+/// (`docs/codegen-map.md` §3.9, mandatory compile fixture).
+const PREPROCESSOR_AST: &str = r#"{
+    "version": "1.0", "language": "c", "source_length": 80, "root": 0,
+    "nodes": [
+        { "kind": "TranslationUnit", "span": {"start":0,"end":80}, "children": [1,2], "data": null },
+        { "kind": "PreprocessorInclude", "span": {"start":0,"end":19}, "children": [],
+          "data": { "type": "PreprocessorDirective", "directive": "include", "argument": "<stdio.h>" } },
+        { "kind": "PreprocessorIfdef", "span": {"start":20,"end":38}, "children": [3],
+          "data": { "type": "PreprocessorDirective", "directive": "ifdef", "argument": "HAS_X" } },
+        { "kind": "StructDeclaration", "span": {"start":39,"end":63}, "children": [4],
+          "data": { "type": "StructDef", "name": "Point" } },
+        { "kind": "ParameterDeclaration", "span": {"start":47,"end":52}, "children": [5],
+          "data": { "type": "ParameterDecl", "name": "x" } },
+        { "kind": "TypeSpecifier", "span": {"start":47,"end":50}, "children": [6], "data": null },
+        { "kind": "Identifier", "span": {"start":47,"end":50}, "children": [],
+          "data": { "type": "Identifier", "name": "int" } }
+    ],
+    "errors": []
+}"#;
+
+/// The system include becomes a TODO comment (never a blind
+/// `include!(concat!(env!("OUT_DIR"), "/stdio.h"))`) and the `#ifdef` region
+/// becomes a valid `#[cfg(feature = "…")]` item attribute.
+#[test]
+fn system_include_fallback_and_cfg_block() {
+    let result = generate(PREPROCESSOR_AST);
+
+    assert_eq!(
+        result.code,
+        "// TODO: system include <stdio.h> requires manual mapping to Rust FFI bindings\n\n\
+         #[cfg(feature = \"HAS_X\")]\n#[repr(C)]\npub struct Point {\n    pub x: i32,\n}\n",
+        "{}",
+        result.code
+    );
+    assert!(
+        !result.code.contains("include!(") && !result.code.contains("OUT_DIR"),
+        "no blind OUT_DIR include: {}",
+        result.code
+    );
+    assert_eq!(result.status, GenerationStatus::Partial);
+
+    compile_deny_warnings(&result.code, "preprocessor_fallback");
 }

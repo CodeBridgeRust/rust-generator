@@ -74,6 +74,10 @@ pub mod mapping;
 // Emitter: walks the lowered IR and streams Rust source (see §emitter/mod.rs).
 pub mod emitter;
 
+// Cross-cutting helpers: Rust string-literal escaping for preprocessor
+// arguments (`docs/codegen-map.md` §3.14).
+pub mod util;
+
 // ---------------------------------------------------------------------------
 // GenerateInput — the input to `generate`/`generate_to_writer`
 // ---------------------------------------------------------------------------

@@ -226,6 +226,26 @@ pub struct GeneratorConfig {
     pub formatting: FormattingConfig,
     #[serde(default)]
     pub naming: NamingConfig,
+
+    /// Explicit `#include <header>` → Rust translation map.
+    ///
+    /// A `<>`-form include is lowered to `include!("…")` **only** when an entry
+    /// exists here; otherwise the lowering falls back to a TODO comment plus
+    /// `W_PREPROCESSOR_DIRECTIVE_FALLBACK` (`docs/codegen-map.md` §3.9). Blind
+    /// `include!(concat!(env!("OUT_DIR"), "/…"))` is forbidden in the MVP.
+    #[serde(default)]
+    pub include_map: std::collections::BTreeMap<String, IncludeTarget>,
+}
+
+/// Where an explicitly configured system include points in the generated Rust.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum IncludeTarget {
+    /// Relative path substituted into `include!("…")` after escaping.
+    Local {
+        /// Path relative to the generated file.
+        path: String,
+    },
 }
 
 impl Default for GeneratorConfig {
@@ -261,6 +281,7 @@ impl Default for GeneratorConfig {
                 preserve_c_names: true,
                 keyword_suffix: "_".to_string(),
             },
+            include_map: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -331,6 +352,9 @@ mod tests {
         // Naming
         assert!(cfg.naming.preserve_c_names);
         assert_eq!(cfg.naming.keyword_suffix, "_");
+
+        // Preprocessor
+        assert!(cfg.include_map.is_empty());
     }
 
     #[test]

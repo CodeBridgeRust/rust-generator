@@ -10,6 +10,10 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 jsonschema = "0.20"
 
+[dev-dependencies]
+# Property test for `util::escape::escape_rust_string` (ТЗ §13.16 / codegen-map §3.14).
+proptest = "1"
+
 # Workspace-level compile tests (ТЗ §10 layout): generated Rust is built with
 # `rustc --edition 2021 -D warnings`.
 [[test]]

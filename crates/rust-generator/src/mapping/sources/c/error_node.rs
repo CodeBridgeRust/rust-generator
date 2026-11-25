@@ -125,13 +125,12 @@ fn resolve_entry(ctx: &mut TypeCtx<'_>, idx: usize) -> Option<AstError> {
 /// through a node, and the severity downgrade when `fail_on_error = false`.
 fn push_pass_through(ctx: &mut TypeCtx<'_>, entry: &AstError, node_idx: Option<usize>) {
     let upstream = severity_from_str(&entry.severity);
-    let (severity, hint) = if upstream == Severity::Error
-        && !ctx.config.behavior.ast_errors_fail_on_error
-    {
-        (Severity::Warning, Some(DOWNGRADE_HINT.to_string()))
-    } else {
-        (upstream, None)
-    };
+    let (severity, hint) =
+        if upstream == Severity::Error && !ctx.config.behavior.ast_errors_fail_on_error {
+            (Severity::Warning, Some(DOWNGRADE_HINT.to_string()))
+        } else {
+            (upstream, None)
+        };
 
     let span = match node_idx {
         Some(idx) => ctx.node_span(idx),

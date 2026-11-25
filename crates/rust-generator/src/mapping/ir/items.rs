@@ -105,6 +105,45 @@ pub enum IrItem {
         /// Comment body without the leading `//`.
         text: String,
     },
+
+    /// `include!("path")` — a `PreprocessorInclude` whose argument was proven
+    /// substitutable (`util::escape::is_safe_include_arg`, `docs/codegen-map.md`
+    /// §3.9 / §3.14). `path` is the already-escaped literal body.
+    IncludeMacro {
+        /// Escaped path without the surrounding `include!("…")` quotes.
+        path: String,
+    },
+
+    /// Simple object-like `#define NAME value` (`docs/codegen-map.md` §3.9).
+    /// `value` is Rust-compatible expression text produced by the lowering;
+    /// the type annotation is the spec-mandated `_` placeholder.
+    Const {
+        /// The macro name.
+        name: String,
+        /// Initializer text (a Rust integer / string literal).
+        value: String,
+    },
+
+    /// `#error "msg"` → `compile_error!("msg")` (`docs/codegen-map.md` §3.9).
+    /// `message` is the already-escaped literal body.
+    CompileError {
+        /// Message without the surrounding `compile_error!("…")` quotes.
+        message: String,
+    },
+
+    /// `#if` / `#ifdef` / `#ifndef` block with a translatable simple condition
+    /// (`docs/codegen-map.md` §3.9). The emitter prefixes every `then_items`
+    /// entry with `#[cfg(condition)]` and every `else_items` entry with
+    /// `#[cfg(not(condition))]` — item attributes, not a bare block (a block is
+    /// not an item in Rust and would not compile).
+    CfgBlock {
+        /// Rust `cfg(...)` expression, e.g. `feature = "NAME"`, `all()`, `any()`.
+        condition: String,
+        /// Items guarded by `#[cfg(condition)]`.
+        then_items: Vec<Item>,
+        /// Items guarded by `#[cfg(not(condition))]`.
+        else_items: Vec<Item>,
+    },
 }
 
 /// A struct/union field.

@@ -96,6 +96,33 @@ impl<'a> Emitter<'a> {
                 params,
             } => self.emit_extern_fn_decl(w, abi, name, ret, params),
             IrItem::Comment { text } => w.write_comment(text),
+            IrItem::IncludeMacro { path } => {
+                // `path` is already escaped by the lowering (`util::escape`).
+                w.write_line(&format!("include!(\"{path}\");"));
+            }
+            IrItem::Const { name, value } => {
+                let ident = self.sanitize(name);
+                // `_` is the spec-mandated placeholder annotation
+                // (`docs/codegen-map.md` §3.9: `pub const NAME: _ = value;`).
+                w.write_line(&format!("{}const {ident}: _ = {value};", self.vis()));
+            }
+            IrItem::CompileError { message } => {
+                w.write_line(&format!("compile_error!(\"{message}\");"));
+            }
+            IrItem::CfgBlock {
+                condition,
+                then_items,
+                else_items,
+            } => {
+                for item in then_items {
+                    w.write_line(&format!("#[cfg({condition})]"));
+                    self.emit_item(w, item);
+                }
+                for item in else_items {
+                    w.write_line(&format!("#[cfg(not({condition}))]"));
+                    self.emit_item(w, item);
+                }
+            }
             IrItem::Typedef { name, aliased } => {
                 let ident = self.sanitize(name);
                 let ty = self.type_to_string(&aliased.ty);

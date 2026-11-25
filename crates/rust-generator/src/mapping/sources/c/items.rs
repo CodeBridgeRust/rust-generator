@@ -481,7 +481,7 @@ fn integer_expr(value: String, meta: crate::mapping::ir::IrNodeMeta) -> Expr {
 /// Parse a C integer literal into an `i64`. Supports decimal, `0x` / `0b` /
 /// `0o` / legacy `0`-octal, leading `+`/`-`, and strips C integer suffixes
 /// (`u`, `l`, `ul`, `ll`, `ull`). Returns `None` for non-numeric expressions.
-fn parse_c_integer(text: &str) -> Option<i64> {
+pub(crate) fn parse_c_integer(text: &str) -> Option<i64> {
     let t = text.trim();
     let (neg, t) = if let Some(rest) = t.strip_prefix('-') {
         (true, rest.trim_start())

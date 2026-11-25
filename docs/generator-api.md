@@ -92,6 +92,18 @@ pub struct GeneratorConfig {
     pub diagnostics: DiagnosticConfig,
     pub formatting: FormattingConfig,
     pub naming: NamingConfig,
+    // default {} — явная карта `#include <header>` → кусок сгенерированного Rust
+    pub include_map: std::collections::BTreeMap<String, IncludeTarget>,
+}
+
+/// `<>`-форма include транслируется в `include!("…")` только при наличии
+/// записи в `include_map`; иначе — TODO-комментарий +
+/// `W_PREPROCESSOR_DIRECTIVE_FALLBACK` (`codegen-map.md` §3.9). Слепое
+/// `include!(concat!(env!("OUT_DIR"), "/…"))` в MVP запрещено.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum IncludeTarget {
+    Local { path: String }, // путь относительный сгенерированного файла
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -174,7 +186,7 @@ impl Default for GeneratorConfig {
 }
 ```
 
-**Дефолты (MVP).** `edition = Edition2021`, `profile = Posix64`, `allow_unsupported = false`, `unsupported_policy = TodoComment`, `unsafe_strategy = Strict`, `overflow_strategy = RustDefault`, `visibility = Pub`, `ast_errors_fail_on_error = false`, `preprocessor_translation = true`, `diagnostics.fail_on_warning = false`, `max_diagnostics = 1000`, `formatting.run_rustfmt = false`, `indent_width = 4`, `max_width = 100`, `naming.preserve_c_names = true`, `keyword_suffix = "_"`.
+**Дефолты (MVP).** `edition = Edition2021`, `profile = Posix64`, `allow_unsupported = false`, `unsupported_policy = TodoComment`, `unsafe_strategy = Strict`, `overflow_strategy = RustDefault`, `visibility = Pub`, `ast_errors_fail_on_error = false`, `preprocessor_translation = true`, `include_map = {}`, `diagnostics.fail_on_warning = false`, `max_diagnostics = 1000`, `formatting.run_rustfmt = false`, `indent_width = 4`, `max_width = 100`, `naming.preserve_c_names = true`, `keyword_suffix = "_"`.
 
 **Сериялизация/десериализация.** `GeneratorConfig` сериализуется в JSON для FFI (`config_json`). Поля опциональны: `#[serde(default)]` на каждом поле позволяет «худым» конфигам (`{}`) десериализоваться в дефолтный набор. `#[serde(deny_unknown_fields)]` **не** ставится — forward-compatibility с будущими опциями.
 

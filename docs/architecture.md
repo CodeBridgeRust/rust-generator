@@ -497,7 +497,7 @@ let c: u32 = 0 as u32; /* TODO: invalid char literal */
 | C | Rust |
 |---|---|
 | `#include "x.h"` | `include!("x.h")` (после экранирования) |
-| `#include <x.h>` | `include!(concat!(env!("OUT_DIR"), "/x.h"))` (после экранирования) |
+| `#include <x.h>` | fallback: `// TODO: system include <x.h> requires manual mapping to Rust FFI bindings` + `W_PREPROCESSOR_DIRECTIVE_FALLBACK`; `include!("…")` только через явную `GeneratorConfig::include_map` (`codegen-map.md` §3.9) |
 | `#include MACRO` | fallback: `W_PREPROCESSOR_DIRECTIVE_FALLBACK` + TODO |
 | `#define NAME value` | `const NAME: _ = value;` (простые) |
 | `#ifdef`/`#if`/`#else`/`#endif` | `#[cfg(...)]` (простые условия) |
