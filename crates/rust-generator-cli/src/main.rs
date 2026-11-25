@@ -1,38 +1,44 @@
-//! CLI entry point for `rust-generator`.
+//! CLI entry point for `rust-generator` (ТЗ §10).
 //!
-//! MVP: accepts an AST JSON file on stdin and prints generated Rust to stdout.
+//! Subcommands: `generate`, `validate`, `describe`.
+//! Exit codes: `0` success, `1` fatal/I-O, `2` arguments, `3` AST incompatible,
+//! `4` unsupported constructs or a warning with `--fail-on-warning` (ТЗ §10.4).
 
-use rust_generator::{create_generator, GenerateInput, GeneratorConfig};
-use std::io::{self, Read};
-use std::process;
+use clap::Parser;
+
+mod codegen_map;
+mod commands;
+mod config;
+mod exit;
+mod report;
+
+#[derive(Parser)]
+#[command(
+    name = "rust-generator-cli",
+    version,
+    about = "Generate Rust source code from a c-parser AST JSON"
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: commands::Command,
+}
 
 fn main() {
-    // Read AST JSON from stdin.
-    let mut input = String::new();
-    if let Err(e) = io::stdin().read_to_string(&mut input) {
-        eprintln!("Failed to read stdin: {e}");
-        process::exit(1);
-    }
-
-    let config = GeneratorConfig::default();
-    let generator = create_generator(config.clone());
-
-    let result = match generator.generate(GenerateInput {
-        ast_json: &input,
-        config: config.clone(),
-    }) {
-        Ok(r) => r,
-        Err(e) => {
-            eprintln!("Generation failed: {e}");
-            process::exit(1);
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(err) => {
+            // Help and version are a successful invocation; anything else is a
+            // bad call (ТЗ §10.4, code `2`).
+            let code = match err.kind() {
+                clap::error::ErrorKind::DisplayHelp | clap::error::ErrorKind::DisplayVersion => {
+                    exit::SUCCESS
+                }
+                _ => exit::ARGS,
+            };
+            eprintln!("{err}");
+            std::process::exit(code);
         }
     };
 
-    // Print generated code to stdout.
-    println!("{}", result.code);
-
-    // Print diagnostics to stderr (if any).
-    for diag in &result.diagnostics {
-        eprintln!("{}: {}", diag.code, diag.message);
-    }
+    std::process::exit(commands::run(&cli.command));
 }
