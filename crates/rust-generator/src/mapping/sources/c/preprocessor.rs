@@ -36,6 +36,28 @@ use crate::util::escape::{escape_comment_text, escape_rust_string, is_safe_inclu
 use super::items::parse_c_integer;
 use super::types::TypeCtx;
 
+/// `true` for every `Preprocessor*` kind — the dispatch in `c/mod.rs` routes
+/// those to [`fallback`]-capable lowering and everything else to the
+/// unsupported-construct policy.
+pub(crate) fn is_preprocessor_kind(kind: &NodeKind) -> bool {
+    matches!(
+        kind,
+        NodeKind::PreprocessorInclude
+            | NodeKind::PreprocessorDefine
+            | NodeKind::PreprocessorUndef
+            | NodeKind::PreprocessorIf
+            | NodeKind::PreprocessorIfdef
+            | NodeKind::PreprocessorIfndef
+            | NodeKind::PreprocessorElse
+            | NodeKind::PreprocessorElif
+            | NodeKind::PreprocessorEndif
+            | NodeKind::PreprocessorPragma
+            | NodeKind::PreprocessorLine
+            | NodeKind::PreprocessorError
+            | NodeKind::PreprocessorWarning
+    )
+}
+
 // ---------------------------------------------------------------------------
 // Entry point
 // ---------------------------------------------------------------------------

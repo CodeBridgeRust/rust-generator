@@ -140,7 +140,7 @@ fn push_pass_through(ctx: &mut TypeCtx<'_>, entry: &AstError, node_idx: Option<u
         },
     };
 
-    ctx.diagnostics.push(Diagnostic {
+    ctx.push_diagnostic(Diagnostic {
         severity,
         code: entry.code.clone(),
         message: entry.message.clone(),

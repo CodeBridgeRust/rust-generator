@@ -37,6 +37,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::ast::{NodeData, NodeId, NodeKind};
 use crate::config::GeneratorConfig;
+use crate::diagnostics::collector::DiagnosticCollector;
 use crate::diagnostics::{I_RESTRICT_IGNORED, W_UNSUPPORTED_CONSTRUCT};
 use crate::error::{Diagnostic, Severity, Span};
 use crate::input::ParsedAst;
@@ -50,7 +51,9 @@ pub const MAX_TYPEDEF_DEPTH: usize = 64;
 pub(crate) struct TypeCtx<'a> {
     pub(crate) ast: &'a ParsedAst,
     pub(crate) config: &'a GeneratorConfig,
-    pub(crate) diagnostics: &'a mut Vec<Diagnostic>,
+    /// Capped collector (`docs/diagnostics.md` §8): every diagnostic pushed here
+    /// is subject to `diagnostics.max_diagnostics`.
+    pub(crate) diagnostics: &'a mut DiagnosticCollector,
     /// Typedef name → fully-resolved aliased type (inserted in declaration
     /// order, so chains resolve forward).
     pub typedefs: BTreeMap<String, IrType>,
@@ -77,7 +80,7 @@ impl<'a> TypeCtx<'a> {
     pub fn new(
         ast: &'a ParsedAst,
         config: &'a GeneratorConfig,
-        diagnostics: &'a mut Vec<Diagnostic>,
+        diagnostics: &'a mut DiagnosticCollector,
     ) -> Self {
         // Parent links, resolved once: the same child id may appear twice in a
         // DAG-shaped AST, in which case the first occurrence wins.
@@ -150,6 +153,11 @@ impl<'a> TypeCtx<'a> {
             Some(NodeData::Identifier { name }) if !name.is_empty() => Some(name.clone()),
             _ => None,
         }
+    }
+
+    /// Store a fully-built diagnostic through the collector (the cap applies).
+    pub(crate) fn push_diagnostic(&mut self, diagnostic: Diagnostic) {
+        self.diagnostics.push(diagnostic);
     }
 
     pub(crate) fn push_diag(

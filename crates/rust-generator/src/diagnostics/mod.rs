@@ -2,6 +2,12 @@
 //!
 //! These are the machine-readable `Diagnostic.code` values used across the
 //! crate. Open codes are listed in `docs/diagnostics.md` §9.1.
+//!
+//! `collector` is the collection side of the subsystem: it enforces
+//! `diagnostics.max_diagnostics` and appends the terminal
+//! `I_DIAGNOSTICS_TRUNCATED` entry (`docs/diagnostics.md` §8).
+
+pub mod collector;
 
 /// Schema validation: unknown node `kind` in AST.
 pub const E_UNKNOWN_NODE_KIND: &str = "E_UNKNOWN_NODE_KIND";
@@ -91,6 +97,11 @@ pub const I_GOTO_TRANSLATED_STATE_MACHINE: &str = "I_GOTO_TRANSLATED_STATE_MACHI
 /// Signed integer arithmetic where C overflow UB and Rust panic / wrap
 /// semantics diverge (warning, docs/diagnostics.md, ТЗ §13.7).
 pub const W_SEMANTIC_LOSS_SIGNED_OVERFLOW: &str = "W_SEMANTIC_LOSS_SIGNED_OVERFLOW";
+
+/// Diagnostics were truncated at `diagnostics.max_diagnostics` — the terminal
+/// entry appended by `collector::DiagnosticCollector` (info,
+/// `docs/diagnostics.md` §4.3 / §8).
+pub const I_DIAGNOSTICS_TRUNCATED: &str = "I_DIAGNOSTICS_TRUNCATED";
 
 /// A C identifier collided with a Rust keyword and got the configured
 /// keyword suffix (`match` → `match_`) — info, docs/diagnostics.md

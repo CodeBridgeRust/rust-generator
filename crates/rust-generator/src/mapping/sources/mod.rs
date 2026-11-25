@@ -17,7 +17,8 @@
 mod c;
 
 use crate::config::GeneratorConfig;
-use crate::error::{Diagnostic, GenerateError};
+use crate::diagnostics::collector::DiagnosticCollector;
+use crate::error::GenerateError;
 use crate::input::ParsedAst;
 use c::CLowering;
 
@@ -88,8 +89,11 @@ pub trait SourceLowering: Send + Sync {
     ///
     /// - `ast` — fully parsed and validated AST (output of `parse_and_validate`).
     /// - `config` — generator configuration (editions, profiles, policies).
-    /// - `diagnostics` — caller-allocated Vec; push every warning / unsupported
-    ///   construct here so they can be surfaced to the user after lowering.
+    /// - `diagnostics` — the caller's collector; push every warning / unsupported
+    ///   construct here so they can be surfaced to the user after lowering. The
+    ///   collector enforces `diagnostics.max_diagnostics` (`docs/diagnostics.md`
+    ///   §8), so a run that produces more entries than the cap keeps the first
+    ///   `max` and records how many were dropped.
     ///
     /// Returns `Ok(IrModule)` on success. Errors fall into two buckets:
     /// - Push to `diagnostics` for non-fatal issues (unsupported constructs).
@@ -98,7 +102,7 @@ pub trait SourceLowering: Send + Sync {
         &self,
         ast: &ParsedAst,
         config: &GeneratorConfig,
-        diagnostics: &mut Vec<Diagnostic>,
+        diagnostics: &mut DiagnosticCollector,
     ) -> Result<IrModule, LoweringError>;
 }
 
@@ -221,7 +225,7 @@ mod tests {
         };
 
         let config = crate::config::GeneratorConfig::default();
-        let mut diagnostics = Vec::new();
+        let mut diagnostics = crate::diagnostics::collector::DiagnosticCollector::new(0);
 
         let result = lowering.lower(&ast, &config, &mut diagnostics);
 

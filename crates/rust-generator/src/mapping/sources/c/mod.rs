@@ -5,11 +5,13 @@
 //! `TypedefDeclaration` items, aggregate / variable / function declarations
 //! (`items.rs` — `StructDeclaration`, `UnionDeclaration`, `EnumDeclaration`,
 //! `VariableDeclaration`, `FunctionDefinition`), `ErrorNode` diagnostics
-//! (`error_node.rs`) and preprocessor directives (`preprocessor.rs` —
+//! (`error_node.rs`), preprocessor directives (`preprocessor.rs` —
 //! `#include` / `#define` / `#undef` / `#pragma` / `#line` / `#error` /
-//! `#warning`, plus `#if`-family blocks as [`IrItem::CfgBlock`]). Kinds with no
-//! lowering branch are skipped, so the pipeline keeps producing a valid —
-//! possibly empty — `IrModule` for them.
+//! `#warning`, plus `#if`-family blocks as [`IrItem::CfgBlock`]) and the
+//! unsupported-construct policy (`unsupported.rs`): a `kind` the schema knows
+//! but no branch handles is recorded as `W_UNSUPPORTED_CONSTRUCT` and rendered
+//! per `behavior.unsupported_policy` (`// TODO: unsupported <kind>`,
+//! `compile_error!(…)` or nothing).
 
 mod error_node;
 mod expr;
@@ -18,10 +20,12 @@ mod literal;
 mod preprocessor;
 mod stmt;
 mod types;
+mod unsupported;
 
 use crate::ast::{severity_from_str, NodeData, NodeId, NodeKind};
 use crate::config::GeneratorConfig;
-use crate::error::{Diagnostic, Severity};
+use crate::diagnostics::collector::DiagnosticCollector;
+use crate::error::Severity;
 use crate::input::ParsedAst;
 use crate::mapping::ir::{IrItem, IrModule, Item, Spanned};
 use crate::mapping::sources::{LoweringError, SourceLowering};
@@ -30,7 +34,8 @@ use types::TypeCtx;
 
 use error_node::{lower_error_node, pass_through_unreferenced};
 use items::{lower_enum, lower_function, lower_struct, lower_union, lower_variable};
-use preprocessor::{cfg_condition, lower_preprocessor};
+use preprocessor::{cfg_condition, is_preprocessor_kind, lower_preprocessor};
+use unsupported::unsupported_item;
 
 /// C lowering implementation.
 #[derive(Debug, Clone, Copy, Default)]
@@ -45,7 +50,7 @@ impl SourceLowering for CLowering {
         &self,
         ast: &ParsedAst,
         config: &GeneratorConfig,
-        diagnostics: &mut Vec<Diagnostic>,
+        diagnostics: &mut DiagnosticCollector,
     ) -> Result<IrModule, LoweringError> {
         let mut module = IrModule::default();
 
@@ -121,7 +126,10 @@ fn lower_item(ctx: &mut TypeCtx<'_>, idx: usize) -> Option<IrItem> {
         // (ТЗ §13.17). The comment item appears only when
         // `embed_diagnostics_as_comments` is on.
         NodeKind::ErrorNode => lower_error_node(ctx, idx).map(|item| item.item),
-        _ => lower_preprocessor(ctx, idx),
+        kind if is_preprocessor_kind(&kind) => lower_preprocessor(ctx, idx),
+        // Known to the schema but with no lowering branch: the policy decides
+        // what the node contributes (`docs/diagnostics.md` §4.2).
+        _ => unsupported_item(ctx, idx),
     }
 }
 
