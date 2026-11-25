@@ -11,3 +11,9 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 rust-generator = { path = "../rust-generator" }
 serde_json = { workspace = true }
+
+# Workspace-level FFI tests (ТЗ §10 layout): panic safety at the `extern "C"`
+# boundary, run against the FFI entry points.
+[[test]]
+name = "ffi_panic_safety"
+path = "../../tests/ffi_panic_safety.rs"
