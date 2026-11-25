@@ -11,6 +11,8 @@ serde_json = { workspace = true }
 jsonschema = "0.20"
 
 [dev-dependencies]
+# Snapshot gate for the mock-parser fixtures (`docs/ast-compatibility.md` §8.2 p.3).
+insta = "1.49.0"
 # Property test for `util::escape::escape_rust_string` (ТЗ §13.16 / codegen-map §3.14).
 proptest = "1"
 
@@ -19,3 +21,9 @@ proptest = "1"
 [[test]]
 name = "compile_generated"
 path = "../../tests/compile_generated.rs"
+
+# Mock-parser compatibility test (ТЗ §16.11): handwritten, non-`c-parser` AST
+# JSON that must pass jsonschema, be accepted by `generate` and compile.
+[[test]]
+name = "mock_parser_compat"
+path = "../../tests/mock_parser_compat.rs"

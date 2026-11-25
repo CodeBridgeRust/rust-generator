@@ -698,6 +698,12 @@ impl GeneratorPlugin for RustGenerator {
 | 4 | Отдельный тест `supported_sources_declares_only_c` — проверяет, что MVP не декларирует другие языки. |
 | 5 | В `docs/ast-compatibility.md` — раздел «Cross-parser compatibility» со списком фикстур. |
 
+Реализация п.3: `insta` (dev-dependency `crates/rust-generator`), тест
+`mock_output_matches_snapshots` — по одному снимку на фикстуру плюс снимок
+диагностик; снимки лежат в `tests/snapshots/` (`mock_parser_compat__<фикстура>.snap`).
+Обновление: `INSTA_UPDATE=always cargo test -p rust-generator --test mock_parser_compat`;
+в CI (`CI=true`) снимки не пишутся и любое расхождение понижает тест.
+
 ### 8.3. Пример фикстуры
 
 ```json
@@ -724,9 +730,25 @@ impl GeneratorPlugin for RustGenerator {
 ```text
 tests/fixtures/mock_parser/
 ├── minimal_main.ast.json              # handwritten, not c-parser output
-├── pointer_arith.ast.json             # handwritten
-└── struct_init.ast.json               # handwritten
+├── pointer_arith.ast.json             # handwritten: extern pointer + IndexExpr
+├── struct_and_enum.ast.json           # handwritten: DAG node reuse (two parents)
+├── call_and_assign.ast.json           # handwritten: DAG node reuse
+├── char_literal_stub.ast.json         # handwritten: quoted CharLiteral value, explicit `suffix: null`
+└── typedef_and_string_array.ast.json  # handwritten: array length incl. NUL
 ```
+
+Фикстуры выбраны так, чтобы каждая доказывала отдельный контракт: `jsonschema`-валидация
+(форма), прием генератором (`Success`/`Partial`), компиляция `rustc --edition 2021 -D
+warnings` и детерминизм вывода. `struct_init` в список не входит: `InitializerList`
+понижается в более позднем этапе, и его частичный вывод (`pub static mut X: Point = 0;`)
+не компилируется — фикстура, которая не компилируется, не доказывает совместимость.
+
+Тесты в `tests/mock_parser_compat.rs`: `every_mock_fixture_passes_jsonschema_and_compiles`
+(п.1–2), `mock_output_is_deterministic`, `mock_output_matches_snapshots` и
+`mock_diagnostics_match_snapshot` (п.3), `snapshot_gate_covers_every_documented_fixture`
+(фикстура без снимка или без упоминания в §8.4 падает), `fixtures_are_not_c_parser_output`
+(DAG-переиспользование узлов невозможно в древовидном выводе `c-parser`),
+`supported_sources_declares_only_c` (п.4).
 
 CI-проверка: сравнение с реальным выходом `c-parser` не выполняется, но `ast_from_json` + jsonschema-валидация подтверждают conformant к схеме.
 
