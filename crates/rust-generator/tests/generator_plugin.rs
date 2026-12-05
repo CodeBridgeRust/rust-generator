@@ -7,8 +7,7 @@
 //! - Normal flow: valid input passes all checks
 
 use rust_generator::diagnostics::{
-    E_AST_ERRORS_FAILED, E_DESERIALIZATION, E_SCHEMA_VALIDATION, E_UNSUPPORTED_LANGUAGE,
-    I_MINOR_VERSION_MISMATCH,
+    E_DESERIALIZATION, E_SCHEMA_VALIDATION, I_MINOR_VERSION_MISMATCH,
 };
 use rust_generator::{
     create_generator, validate_ast_json, GenerateInput, GenerationStatus, GeneratorConfig,
@@ -297,17 +296,9 @@ fn language_check_before_version_check() {
 
 #[test]
 fn schema_validation_error_becomes_diagnostic() {
-    // Version "2.0" fails schema validation (must be "1.0")
-    // but passes the supported_sources check.
-    let json = r#"{"version":"2.0","language":"c","source_length":1000,"root":0,"nodes":[{"kind":"TranslationUnit","span":{"start":0,"end":100},"children":[],"data":null}],"errors":[]}"#;
-    let result = generator().generate(GenerateInput {
-        ast_json: json,
-        config: GeneratorConfig::default(),
-    });
-
-    // "2.0" should pass supported_sources (major=2 ≠ 1? No, 2 ≠ 1, so it fails version check first)
-    // Let's use a version that passes version check but fails schema: "1.5"
-    // Actually the schema requires version == "1.0" exactly, so "1.5" fails schema.
+    // The schema requires `version == "1.0"` exactly: "1.5" is inside the
+    // supported version range [1.0..∞) (passes the version check) but fails
+    // schema validation — which must become a diagnostic, not a fatal error.
     let json = r#"{"version":"1.5","language":"c","source_length":1000,"root":0,"nodes":[{"kind":"TranslationUnit","span":{"start":0,"end":100},"children":[],"data":null}],"errors":[]}"#;
     let result = generator().generate(GenerateInput {
         ast_json: json,

@@ -109,7 +109,10 @@ fn error_node_children_skipped() {
         Some("Upstream severity was 'error'; downgraded due to ast_errors_fail_on_error=false.")
     );
     // The span is the ErrorNode's own, not the entry's.
-    assert_eq!(downgraded.span, Some(rust_generator::error::Span { start: 10, end: 20 }));
+    assert_eq!(
+        downgraded.span,
+        Some(rust_generator::error::Span { start: 10, end: 20 })
+    );
 
     // `warning` passes through unchanged: no hint.
     let warning = &result.diagnostics[1];
@@ -118,7 +121,10 @@ fn error_node_children_skipped() {
     assert_eq!(warning.hint, None);
     assert_eq!(warning.source.as_deref(), Some("c-parser"));
     assert_eq!(warning.node_kind.as_deref(), Some("ErrorNode"));
-    assert_eq!(warning.span, Some(rust_generator::error::Span { start: 40, end: 50 }));
+    assert_eq!(
+        warning.span,
+        Some(rust_generator::error::Span { start: 40, end: 50 })
+    );
 }
 
 /// Without `embed_diagnostics_as_comments` the diagnostics stay in
@@ -140,8 +146,7 @@ fn error_node_unreferenced_entry() {
     let result = generate_with(&embed_config(), UNREFERENCED_AST);
 
     assert_eq!(
-        result.code,
-        "// WARNING: unexpected token '}' at EOF\n",
+        result.code, "// WARNING: unexpected token '}' at EOF\n",
         "only the referenced entry has node context to render a comment"
     );
 
@@ -152,7 +157,10 @@ fn error_node_unreferenced_entry() {
         .iter()
         .find(|d| d.node_kind.as_deref() == Some("ErrorNode"))
         .expect("the referenced entry keeps its node context");
-    assert_eq!(referenced.span, Some(rust_generator::error::Span { start: 10, end: 20 }));
+    assert_eq!(
+        referenced.span,
+        Some(rust_generator::error::Span { start: 10, end: 20 })
+    );
 
     // `note` keeps its severity and has no node context: node_kind is None and
     // the span comes from the entry itself.
@@ -166,7 +174,13 @@ fn error_node_unreferenced_entry() {
     assert_eq!(orphan.node_kind, None);
     assert_eq!(orphan.hint, None);
     assert_eq!(orphan.source.as_deref(), Some("c-parser"));
-    assert_eq!(orphan.span, Some(rust_generator::error::Span { start: 100, end: 101 }));
+    assert_eq!(
+        orphan.span,
+        Some(rust_generator::error::Span {
+            start: 100,
+            end: 101
+        })
+    );
 }
 
 // ---------------------------------------------------------------------------

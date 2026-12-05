@@ -26,8 +26,8 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use serde_json::{json, Value};
 
 use rust_generator::{
-    create_generator, describe as rust_describe, validate_ast_json as rust_validate,
-    GenerateError, GenerateInput, GenerationStatus, GeneratorConfig, ValidationError,
+    create_generator, describe as rust_describe, validate_ast_json as rust_validate, GenerateError,
+    GenerateInput, GenerationStatus, GeneratorConfig, ValidationError,
 };
 
 use rust_generator::diagnostics as codes;
@@ -153,9 +153,12 @@ where
     // fallback keeps the contract valid even if a payload somehow was not.
     match CString::new(json) {
         Ok(s) => s.into_raw(),
-        Err(_) => CString::new(error_json(codes::E_DESERIALIZATION, "output is not a C string"))
-            .expect("error JSON is NUL-free")
-            .into_raw(),
+        Err(_) => CString::new(error_json(
+            codes::E_DESERIALIZATION,
+            "output is not a C string",
+        ))
+        .expect("error JSON is NUL-free")
+        .into_raw(),
     }
 }
 
@@ -186,7 +189,10 @@ unsafe fn read_buffer(
     allow_empty: bool,
 ) -> Result<&'static str, Failure> {
     if ptr.is_null() {
-        return Err(Failure::new(codes::E_INVALID_ARGUMENT, "null pointer argument"));
+        return Err(Failure::new(
+            codes::E_INVALID_ARGUMENT,
+            "null pointer argument",
+        ));
     }
     if len == 0 {
         // ТЗ §11.2: a zero length is legal only for an empty `config_json`.
@@ -201,8 +207,12 @@ unsafe fn read_buffer(
     }
 
     let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
-    std::str::from_utf8(bytes)
-        .map_err(|e| Failure::new(codes::E_INVALID_UTF8, format!("invalid UTF-8 in input: {e}")))
+    std::str::from_utf8(bytes).map_err(|e| {
+        Failure::new(
+            codes::E_INVALID_UTF8,
+            format!("invalid UTF-8 in input: {e}"),
+        )
+    })
 }
 
 /// Read and apply `config_json` (ТЗ §33 decision: the FFI config is parsed and

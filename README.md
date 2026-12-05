@@ -34,3 +34,12 @@ Full working example: `examples/embed_into_rust.rs`.
 - `rust-generator-ffi` — C-compatible FFI bindings for embedding via dynamic loading.
 
 See `docs/generator-api.md` for the full API contract and `docs/ast-compatibility.md` for the N×M compatibility model.
+
+## Documentation
+
+- `docs/codegen-map.md` — AST → Rust mapping contract (single source of truth).
+- `docs/architecture.md` — pipeline, IR, emitter, N×M model.
+- `docs/diagnostics.md` — diagnostic code catalogue and policies.
+- `docs/benchmarks.md` — pipeline benchmarks and the ≤ 200 мс/МБ release goal.
+- `RELEASE_CHECKLIST.md` — release readiness (ТЗ §20, 29 items).
+- `.github/workflows/ci.yml` — fmt/clippy/test, coverage gate (≥ 80%), benchmarks.

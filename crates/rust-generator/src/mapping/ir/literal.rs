@@ -1,9 +1,10 @@
 //! Literal types: character and string literals with C encoding information.
 
 /// C character-literal prefix (encoding modifier).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum CharPrefix {
     /// Narrow (char*) — the default for single-quoted literals.
+    #[default]
     Narrow,
     /// Wide (wchar_t*) — L prefix.
     L,
@@ -15,14 +16,8 @@ pub enum CharPrefix {
     U8,
 }
 
-impl Default for CharPrefix {
-    fn default() -> Self {
-        Self::Narrow
-    }
-}
-
 /// Context of a string literal — determines the Rust type to emit.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum StringContext {
     /// Passed to a function expecting `*const c_char` — emit as `b"..."` (Cow<str>).
     Pointer,
@@ -31,13 +26,8 @@ pub enum StringContext {
     /// Used with `std::ffi::CStr::from_bytes_with_nul` / `c"..."` — emit as `b"...\0"`.
     CStr,
     /// Unclear context (fallback) — emit as `b"..."` with a TODO comment.
+    #[default]
     Unknown,
-}
-
-impl Default for StringContext {
-    fn default() -> Self {
-        Self::Unknown
-    }
 }
 
 /// A C character literal with encoding and lossiness information.

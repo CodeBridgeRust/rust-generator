@@ -382,7 +382,9 @@ enum LowerOutcome {
     Fatal(GenerateError),
     Early(GenerateResult),
     Lowered {
-        parsed: crate::input::ParsedAst,
+        // Boxed: `ParsedAst` is the largest payload and the enum itself lives
+        // on the stack in `lower_to_ir` (clippy::large_enum_variant).
+        parsed: Box<crate::input::ParsedAst>,
         ir: crate::mapping::ir::IrModule,
         diagnostics: crate::diagnostics::collector::DiagnosticCollector,
     },
@@ -467,7 +469,7 @@ impl RustGenerator {
             if Self::ast_version_in_range(
                 &version,
                 s.min_ast_version.as_ref(),
-                s.max_ast_version.as_ref().map(|v| &**v),
+                s.max_ast_version.as_deref(),
             ) {
                 in_range = true;
                 // Minor version mismatch → Info diagnostic, continue
@@ -571,7 +573,7 @@ impl RustGenerator {
         };
 
         LowerOutcome::Lowered {
-            parsed,
+            parsed: Box::new(parsed),
             ir: ir_module,
             diagnostics: collector,
         }
@@ -640,7 +642,7 @@ impl RustGenerator {
         // Within range: v_minor >= min_minor, and optionally <= max
         let in_min = v_minor >= min_minor;
         let in_max = max_version.map_or(true, |max| {
-            parse(max).map_or(false, |(_, max_minor)| v_minor <= max_minor)
+            parse(max).is_some_and(|(_, max_minor)| v_minor <= max_minor)
         });
         in_min && in_max
     }

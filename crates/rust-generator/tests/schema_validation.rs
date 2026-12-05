@@ -9,11 +9,11 @@
 //! - Node index construction and resolution
 //! - Edge cases (empty nodes, nulls, etc.)
 
-use rust_generator::ast::{Node, NodeData, NodeId, NodeKind};
-use rust_generator::error::{AstInfo, GenerateError, ValidationError};
+use rust_generator::ast::NodeId;
+use rust_generator::error::{GenerateError, ValidationError};
 use rust_generator::input::{
     build_node_index, parse_and_validate, resolve_child, validate_child_indices,
-    validate_error_indices, validate_kind_data, validate_spans, RawAstInfo,
+    validate_error_indices, validate_spans,
 };
 use std::collections::HashMap;
 
@@ -49,8 +49,8 @@ fn make_ast(
     nodes: &[String], // Each node as raw JSON (String to avoid lifetime issues)
     errors: &[String],
 ) -> String {
-    let nodes_json: Vec<String> = nodes.iter().map(|n| n.clone()).collect();
-    let errors_json: Vec<String> = errors.iter().map(|e| e.clone()).collect();
+    let nodes_json: Vec<String> = nodes.to_vec();
+    let errors_json: Vec<String> = errors.to_vec();
     format!(
         r#"{{
             "version": "{}",

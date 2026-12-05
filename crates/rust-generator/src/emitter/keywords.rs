@@ -45,12 +45,12 @@ pub fn sanitize_identifier<'a>(name: &'a str, keyword_suffix: &str) -> Cow<'a, s
     let is_valid_shape = name
         .chars()
         .next()
-        .map_or(false, |c| c.is_alphabetic() || c == '_')
+        .is_some_and(|c| c.is_alphabetic() || c == '_')
         && name.chars().all(|c| c.is_alphanumeric() || c == '_');
 
     if !is_valid_shape {
         let mut out = String::with_capacity(name.len() + 1);
-        if name.chars().next().map_or(false, |c| c.is_ascii_digit()) {
+        if name.chars().next().is_some_and(|c| c.is_ascii_digit()) {
             out.push('_');
         }
         for c in name.chars() {

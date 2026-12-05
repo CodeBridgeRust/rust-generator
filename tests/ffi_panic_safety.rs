@@ -42,7 +42,10 @@ const AST: &str = r#"{
 /// Read the JSON the FFI returned and release the buffer through
 /// `rust_generator_free_string`.
 fn take_json(ptr: *mut c_char) -> Value {
-    assert!(!ptr.is_null(), "FFI entry point must return JSON, never null");
+    assert!(
+        !ptr.is_null(),
+        "FFI entry point must return JSON, never null"
+    );
     let text = unsafe { CStr::from_ptr(ptr) }
         .to_str()
         .expect("FFI output must be UTF-8");
@@ -52,9 +55,8 @@ fn take_json(ptr: *mut c_char) -> Value {
 }
 
 fn call_generate(ast: &[u8], config: &[u8]) -> Value {
-    let ptr = unsafe {
-        rust_generator_generate(ast.as_ptr(), ast.len(), config.as_ptr(), config.len())
-    };
+    let ptr =
+        unsafe { rust_generator_generate(ast.as_ptr(), ast.len(), config.as_ptr(), config.len()) };
     take_json(ptr)
 }
 
@@ -71,7 +73,11 @@ fn first_diagnostic(response: &Value) -> &Value {
     let diagnostics = response["diagnostics"]
         .as_array()
         .expect("error response must carry a diagnostics array");
-    assert_eq!(diagnostics.len(), 1, "error response must carry exactly one diagnostic");
+    assert_eq!(
+        diagnostics.len(),
+        1,
+        "error response must carry exactly one diagnostic"
+    );
     &diagnostics[0]
 }
 
@@ -86,7 +92,10 @@ fn panic_inside_emitter_returns_e_internal_panic() {
     probe::disarm();
 
     assert_eq!(response["status"], "error");
-    assert!(response["code"].is_null(), "error responses carry `code: null`");
+    assert!(
+        response["code"].is_null(),
+        "error responses carry `code: null`"
+    );
 
     let d = first_diagnostic(&response);
     assert_eq!(d["severity"], "error");
@@ -178,10 +187,16 @@ fn config_json_is_parsed_and_applied() {
     let response = call_generate(AST.as_bytes(), br#"{"behavior":{"visibility":"crate"}}"#);
     assert_eq!(response["status"], "ok");
     let code = response["code"].as_str().unwrap();
-    assert!(code.contains("crate struct Point"), "config not applied: {code}");
+    assert!(
+        code.contains("crate struct Point"),
+        "config not applied: {code}"
+    );
 
     let default = call_generate(AST.as_bytes(), b"{}");
-    assert!(default["code"].as_str().unwrap().contains("pub struct Point"));
+    assert!(default["code"]
+        .as_str()
+        .unwrap()
+        .contains("pub struct Point"));
 }
 
 #[test]
@@ -196,14 +211,18 @@ fn null_pointers_and_zero_lengths_are_reported_not_dereferenced() {
     assert_eq!(first_diagnostic(&response)["code"], "E_INVALID_ARGUMENT");
 
     // Null config pointer is rejected (ТЗ §11.2: null pointers are checked).
-    let ptr = unsafe { rust_generator_generate(AST.as_bytes().as_ptr(), AST.len(), std::ptr::null(), 0) };
+    let ptr =
+        unsafe { rust_generator_generate(AST.as_bytes().as_ptr(), AST.len(), std::ptr::null(), 0) };
     let response = take_json(ptr);
     assert_eq!(first_diagnostic(&response)["code"], "E_INVALID_ARGUMENT");
 
     // Zero-length config is legal and means the defaults (ТЗ §11.2).
     let response = call_generate(AST.as_bytes(), b"");
     assert_eq!(response["status"], "ok");
-    assert!(response["code"].as_str().unwrap().contains("pub struct Point"));
+    assert!(response["code"]
+        .as_str()
+        .unwrap()
+        .contains("pub struct Point"));
 
     // `free_string(null)` is a no-op, not a crash.
     unsafe { rust_generator_free_string(std::ptr::null_mut()) };

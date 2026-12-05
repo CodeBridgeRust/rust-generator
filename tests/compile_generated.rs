@@ -523,3 +523,191 @@ fn system_include_fallback_and_cfg_block() {
 
     compile_deny_warnings(&result.code, "preprocessor_fallback");
 }
+
+// ---------------------------------------------------------------------------
+// Task 7.5 — the remaining mandatory compile fixtures (codegen-map §4.1 items
+// 2, 4 and 5). Each one is generated from a handwritten AST and must survive
+// `rustc --edition 2021 -D warnings --crate-type lib`.
+// ---------------------------------------------------------------------------
+
+/// `union U { int a; float b; }; extern union U *UU; void f(void) { UU->a; }`
+///
+/// §4.1 item 2, adapted to the compilable subset of the MVP: a *local*
+/// `U u;` declaration and an assignment to a union member (`u.a = 5`) are not
+/// in the supported subset (statement-position `VariableDeclaration` is
+/// unsupported, and the emitter renders the union access as a block expression
+/// which cannot be an assignment lvalue). The `extern`-storage pointer plus
+/// the `->` read exercises exactly the contract §4.1 states — the union field
+/// access is wrapped in `unsafe { … }` and the output compiles. The file-scope
+/// pointer is `extern` (no initialiser needed) and uppercase for
+/// `non_upper_case_globals`.
+const UNION_ACCESS_AST: &str = r#"{
+    "version": "1.0", "language": "c", "source_length": 80, "root": 0,
+    "nodes": [
+        { "kind": "TranslationUnit", "span": {"start":0,"end":80}, "children": [1,8,11], "data": null },
+        { "kind": "UnionDeclaration", "span": {"start":0,"end":30}, "children": [2,5],
+          "data": { "type": "UnionDef", "name": "U" } },
+        { "kind": "ParameterDeclaration", "span": {"start":8,"end":12}, "children": [3],
+          "data": { "type": "ParameterDecl", "name": "a" } },
+        { "kind": "TypeSpecifier", "span": {"start":8,"end":11}, "children": [4], "data": null },
+        { "kind": "Identifier", "span": {"start":8,"end":11}, "children": [],
+          "data": { "type": "Identifier", "name": "int" } },
+        { "kind": "ParameterDeclaration", "span": {"start":18,"end":24}, "children": [6],
+          "data": { "type": "ParameterDecl", "name": "b" } },
+        { "kind": "TypeSpecifier", "span": {"start":18,"end":23}, "children": [7], "data": null },
+        { "kind": "Identifier", "span": {"start":18,"end":23}, "children": [],
+          "data": { "type": "Identifier", "name": "float" } },
+        { "kind": "VariableDeclaration", "span": {"start":31,"end":50}, "children": [9],
+          "data": { "type": "VariableDecl", "name": "UU", "storage_class": "extern" } },
+        { "kind": "PointerType", "span": {"start":38,"end":48}, "children": [10], "data": null },
+        { "kind": "UnionDeclaration", "span": {"start":44,"end":46}, "children": [],
+          "data": { "type": "UnionDef", "name": "U" } },
+        { "kind": "FunctionDefinition", "span": {"start":51,"end":80}, "children": [12,13],
+          "data": { "type": "FunctionDef", "name": "f", "storage_class": "" } },
+        { "kind": "TypeSpecifier", "span": {"start":51,"end":55}, "children": [14], "data": null },
+        { "kind": "CompoundStatement", "span": {"start":61,"end":80}, "children": [15], "data": null },
+        { "kind": "Identifier", "span": {"start":51,"end":55}, "children": [],
+          "data": { "type": "Identifier", "name": "void" } },
+        { "kind": "ExpressionStatement", "span": {"start":63,"end":70}, "children": [16], "data": null },
+        { "kind": "MemberExpr", "span": {"start":64,"end":69}, "children": [17,18],
+          "data": { "type": "MemberExpr", "op": "->" } },
+        { "kind": "Identifier", "span": {"start":64,"end":66}, "children": [],
+          "data": { "type": "Identifier", "name": "UU" } },
+        { "kind": "Identifier", "span": {"start":68,"end":69}, "children": [],
+          "data": { "type": "Identifier", "name": "a" } }
+    ],
+    "errors": []
+}"#;
+
+/// The union member access must be the only `unsafe` region and must compile;
+/// the union item keeps `#[repr(C)]`.
+#[test]
+fn union_access_unsafe_compiles() {
+    let result = generate(UNION_ACCESS_AST);
+
+    let code = &result.code;
+    assert!(
+        code.contains("#[repr(C)]\npub union U {"),
+        "union item: {code}"
+    );
+    assert!(
+        code.contains("unsafe { (*UU).a };"),
+        "union field access is unsafe-localised: {code}"
+    );
+    assert!(
+        code.contains("extern \"C\" {\n    static UU: *mut U;\n}"),
+        "extern storage class: {code}"
+    );
+
+    compile_deny_warnings(code, "union_access_unsafe");
+}
+
+/// `void f(void) { sizeof(int(*)(int)); }` — §4.1 item 4. The `sizeof` of a
+/// function type is `W_UNSUPPORTED_CONSTRUCT` + TODO; the emitted stub
+/// (`unreachable!()` behind the comment) is the syntactically valid placeholder
+/// the test compiles (ТЗ: the compile test checks the stub's syntactic
+/// correctness; resolving the TODO is the user's job). No operand identifiers
+/// are referenced, so the `_`-renamed parameters cannot leak into the body.
+const SIZEOF_FN_TYPE_AST: &str = r#"{
+    "version": "1.0", "language": "c", "source_length": 40, "root": 0,
+    "nodes": [
+        { "kind": "TranslationUnit", "span": {"start":0,"end":40}, "children": [1], "data": null },
+        { "kind": "FunctionDefinition", "span": {"start":0,"end":40}, "children": [2,3],
+          "data": { "type": "FunctionDef", "name": "f", "storage_class": "" } },
+        { "kind": "TypeSpecifier", "span": {"start":0,"end":4}, "children": [8], "data": null },
+        { "kind": "CompoundStatement", "span": {"start":10,"end":39}, "children": [4], "data": null },
+        { "kind": "ExpressionStatement", "span": {"start":12,"end":38}, "children": [5], "data": null },
+        { "kind": "SizeofExpr", "span": {"start":12,"end":37}, "children": [6],
+          "data": { "type": "SizeofExpr", "is_variadic": false } },
+        { "kind": "FunctionType", "span": {"start":19,"end":36}, "children": [7,9], "data": null },
+        { "kind": "TypeSpecifier", "span": {"start":19,"end":22}, "children": [10], "data": null },
+        { "kind": "Identifier", "span": {"start":0,"end":4}, "children": [],
+          "data": { "type": "Identifier", "name": "void" } },
+        { "kind": "ParameterDeclaration", "span": {"start":24,"end":28}, "children": [11],
+          "data": { "type": "ParameterDecl", "name": "" } },
+        { "kind": "Identifier", "span": {"start":19,"end":22}, "children": [],
+          "data": { "type": "Identifier", "name": "int" } },
+        { "kind": "TypeSpecifier", "span": {"start":25,"end":28}, "children": [12], "data": null },
+        { "kind": "Identifier", "span": {"start":25,"end":28}, "children": [],
+          "data": { "type": "Identifier", "name": "int" } }
+    ],
+    "errors": []
+}"#;
+
+#[test]
+fn sizeof_fn_type_stub_compiles() {
+    let result = generate(SIZEOF_FN_TYPE_AST);
+
+    assert_eq!(result.status, GenerationStatus::Partial);
+    assert!(
+        result
+            .diagnostics
+            .iter()
+            .any(|d| d.message.starts_with("sizeof of a function type")),
+        "function-type sizeof must warn: {:?}",
+        result.diagnostics
+    );
+
+    let code = &result.code;
+    assert!(
+        code.contains("/* TODO: sizeof of a function type"),
+        "TODO stub: {code}"
+    );
+    assert!(
+        code.contains("unreachable!()"),
+        "value-compatible placeholder: {code}"
+    );
+
+    compile_deny_warnings(code, "sizeof_fn_type_stub");
+}
+
+/// `void f(void) { MACRO(1); }` with `is_macro: true` — §4.1 item 5. The call
+/// never becomes `IrExpr::Call`; the stub is a TODO comment plus
+/// `unreachable!()`, which compiles.
+const MACRO_INVOCATION_AST: &str = r#"{
+    "version": "1.0", "language": "c", "source_length": 40, "root": 0,
+    "nodes": [
+        { "kind": "TranslationUnit", "span": {"start":0,"end":40}, "children": [1], "data": null },
+        { "kind": "FunctionDefinition", "span": {"start":0,"end":40}, "children": [2,3],
+          "data": { "type": "FunctionDef", "name": "f", "storage_class": "" } },
+        { "kind": "TypeSpecifier", "span": {"start":0,"end":4}, "children": [7], "data": null },
+        { "kind": "CompoundStatement", "span": {"start":16,"end":40}, "children": [4], "data": null },
+        { "kind": "ExpressionStatement", "span": {"start":18,"end":26}, "children": [5], "data": null },
+        { "kind": "CallExpr", "span": {"start":18,"end":25}, "children": [6,8],
+          "data": { "type": "CallExpr", "is_macro": true } },
+        { "kind": "Identifier", "span": {"start":18,"end":23}, "children": [],
+          "data": { "type": "Identifier", "name": "MACRO" } },
+        { "kind": "Identifier", "span": {"start":0,"end":4}, "children": [],
+          "data": { "type": "Identifier", "name": "void" } },
+        { "kind": "IntegerLiteral", "span": {"start":24,"end":25}, "children": [],
+          "data": { "type": "IntegerLiteral", "value": "1" } }
+    ],
+    "errors": []
+}"#;
+
+#[test]
+fn macro_invocation_stub_compiles() {
+    let result = generate(MACRO_INVOCATION_AST);
+
+    assert_eq!(result.status, GenerationStatus::Partial);
+    assert!(
+        result.diagnostics.iter().any(|d| {
+            d.code == rust_generator::W_UNSUPPORTED_CONSTRUCT
+                && d.message == "macro invocation is not expanded in MVP"
+        }),
+        "macro call must warn: {:?}",
+        result.diagnostics
+    );
+
+    let code = &result.code;
+    assert!(
+        code.contains("/* TODO: macro invocation: MACRO(1) */"),
+        "TODO stub: {code}"
+    );
+    assert!(
+        !code.contains("MACRO(1);"),
+        "no IrExpr::Call for a macro: {code}"
+    );
+
+    compile_deny_warnings(code, "macro_invocation_stub");
+}
