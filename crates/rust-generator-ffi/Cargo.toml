@@ -3,6 +3,7 @@ name = "rust-generator-ffi"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 description = "FFI bindings for the Rust code generator"
 
 [lib]

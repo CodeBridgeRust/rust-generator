@@ -43,3 +43,8 @@ See `docs/generator-api.md` for the full API contract and `docs/ast-compatibilit
 - `docs/benchmarks.md` — pipeline benchmarks and the ≤ 200 мс/МБ release goal.
 - `RELEASE_CHECKLIST.md` — release readiness (ТЗ §20, 29 items).
 - `.github/workflows/ci.yml` — fmt/clippy/test, coverage gate (≥ 80%), benchmarks.
+
+## License
+
+Licensed under the GNU General Public License v3.0 only — see [LICENSE](LICENSE).
+SPDX: `GPL-3.0-only`.
